@@ -1,1 +1,0 @@
-# notion-to-anki
