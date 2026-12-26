@@ -39,9 +39,10 @@ Tài liệu này trừu tượng hóa 9 mô hình câu hỏi trọng tâm: gồm
   - Phân bố đều vị trí đáp án đúng (A, B, C, D) trong toàn bộ bộ thẻ.
 
 ## 9. Học thuộc – Nhớ bài chủ động (Active Recall / Rote Memorization)
-- **Mục đích:** Ngoài các câu hỏi nhận biết/vận dụng/vận dụng cao theo cấu trúc đề thi (mô hình 1–8), cho phép tạo thẻ **học thuộc, nhớ nhanh chi tiết bài học** bằng lặp lại ngắt quãng (FSRS) mà không cần gượng ép nhồi vào tình huống lâm sàng phức tạp.
+- **Mục đích:** Ngoài các câu hỏi nhận biết/vận dụng/vận dụng cao theo cấu trúc đề thi (mô hình 1–8), cho phép tạo thẻ **học thuộc, nhớ nhanh chi tiết bài học** (mức Nhớ / Thông hiểu) mà không cần gượng ép nhồi vào tình huống lâm sàng phức tạp.
 - **Đối tượng áp dụng:** Mốc giải phẫu, định nghĩa nguyên văn, phân loại/giai đoạn, ngưỡng cắt – trị số bình thường, tên enzyme/thụ thể/vi khuẩn, tên thuốc – nhóm thuốc – tác dụng phụ kinh điển, danh sách tiêu chuẩn dễ quên.
-- **Cách triển khai theo từng loại thẻ:**
-  - **Với `Cloze card - KIET` (ưu tiên cho học thuộc):** Che đúng 1–3 từ khóa hoặc con số cốt lõi (`{{c1::...}}`), nên dùng gợi ý ngắn `{{c1::đáp án::gợi ý}}` để chống mơ hồ (VD: `{{c1::120/80 mmHg::ngưỡng}}`). Nếu một danh sách liệt kê quá dài (> 4 mục), tách thành nhiều thẻ ngắn hoặc nhóm theo tiêu chí thay vì nhồi tất cả vào 1 thẻ.
-  - **Với `MCQ - KIET`:** Đặt câu hỏi trực diện, ngắn gọn ở mức **Nhớ / Nhận biết** (1 ý hỏi trọng tâm, 1 đáp án đúng, 3 phương án nhiễu cùng nhóm trong bài), giúp luyện phản xạ nhớ bài nhanh nhưng vẫn giữ nguyên tắc nhiễu cân xứng và không lộ đáp án.
-- **Nguyên tắc phối hợp:** Giữ cân bằng hợp lý giữa mô hình 9 (nhớ chắc từng chi tiết nền tảng) và mô hình 1–8 (tư duy cơ chế – lâm sàng – vận dụng cao chuẩn đề thi UMP).
+- **Nguyên tắc tách 2 trục (Định dạng thẻ vs Mức độ tư duy):**
+  - **Định dạng thẻ (`MCQ` / `Cloze` / `Both`) do người dùng quyết định cứng.** Không được tự ý chuyển câu hỏi mức Nhớ hoặc Thông hiểu sang `Cloze card - KIET` khi người dùng đang yêu cầu tạo `MCQ - KIET`.
+  - **Với `MCQ - KIET` (khi người dùng chọn `mcq` hoặc `both`):** Đặt câu hỏi trực diện, ngắn gọn ở mức **Nhớ / Thông hiểu** (1 ý hỏi trọng tâm, 1 đáp án đúng, 3 phương án nhiễu cùng nhóm trong bài), giữ nguyên tắc nhiễu cân xứng và không lộ đáp án.
+  - **Với `Cloze card - KIET` (khi người dùng chọn `cloze` hoặc `both`):** Che đúng 1–3 từ khóa hoặc con số cốt lõi (`{{c1::...}}`), nên dùng gợi ý ngắn `{{c1::đáp án::gợi ý}}` để chống mơ hồ (VD: `{{c1::120/80 mmHg::ngưỡng}}`). Nếu một danh sách liệt kê quá dài (> 4 mục), tách thành nhiều thẻ ngắn hoặc nhóm theo tiêu chí thay vì nhồi tất cả vào 1 thẻ.
+- **Nguyên tắc phối hợp:** Giữ cân bằng hợp lý giữa mô hình 9 (nhớ chắc / thông hiểu từng chi tiết nền tảng) và mô hình 1–8 (tư duy cơ chế – lâm sàng – vận dụng cao chuẩn đề thi UMP) **trong cùng định dạng thẻ mà người dùng đã chọn**.

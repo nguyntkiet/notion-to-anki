@@ -5,14 +5,17 @@ Khi người dùng yêu cầu tạo bộ thẻ Anki từ bài soạn Notion tron
 1. **Đọc luật nghiệp vụ trước khi làm việc:**
    - `rules/ump_exam_logic.md`
    - `rules/closed_world_policy.md`
+   - `rules/slide_notes_logic.md` (khi đầu vào là slide bài giảng + ghi chú viết tay)
    - `rules/verified_sources.yaml`
    - `schemas/models.py`
 2. **Pha 1 – Tiền xử lý tất định:** Chạy lệnh:
    ```bash
    ump-anki prepare <duong_dan_file_notion> --module <MA_HOC_PHAN> --type <mcq|cloze|both> --output workspace/output
    ```
+   *(Nếu đầu vào là PDF/PPTX slide có ghi chú viết tay, áp dụng quy trình 5 lớp trong `rules/slide_notes_logic.md`: tách text layer + render ảnh từng slide, hợp nhất ghi chú tay/tín hiệu nhấn mạnh/`uncertainty_flags`, rồi mới phân rã AKU).*
 3. **Pha 2 – Phân rã AKU:** Đọc `workspace/output/parsed_<module>.json` và toàn bộ hình ảnh trong `workspace/output/media/`, lập danh sách AKU không bỏ sót chi tiết nào.
-4. **Pha 3 & 4 – Sinh thẻ đúng Schema & Quy tắc Đóng nguồn:**
+4. **Pha 3 & 4 – Sinh thẻ đúng Schema, Đúng định dạng yêu cầu & Quy tắc Đóng nguồn:**
+   - **Tôn trọng cứng định dạng thẻ người dùng chọn (`mcq` | `cloze` | `both`):** Khi người dùng yêu cầu `mcq`, mọi AKU (kể cả mức Nhớ/Thông hiểu) đều phải sinh thành `MCQ - KIET`; không tự ý chuyển sang `Cloze card - KIET`.
    - `MCQ - KIET` (12 cột): `id | Question | A | B | C | D | E | Correct_answer | explanation | image | source | my note`
      - Các cột `A`–`E` **không** viết tiền tố `A. `, `B. `...
      - Kiến thức bổ sung chính thống đặt thành khối riêng trong `explanation` sau `<hr>`.
