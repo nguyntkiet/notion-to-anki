@@ -16,6 +16,79 @@ from schemas.models import (
 )
 
 IMG_SRC_RE = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\']', re.IGNORECASE)
+EXTERNAL_MCQ_MARKER = "[Bổ sung chính thống"
+EXTERNAL_CLOZE_MARKER = "[Nguồn:"
+
+
+def _find_verified_sources_path() -> Path | None:
+    candidates = [
+        Path.cwd() / "rules/verified_sources.yaml",
+        Path(__file__).resolve().parents[2] / "rules/verified_sources.yaml",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def load_verified_sources() -> list[str]:
+    """Đọc danh mục nguồn y khoa chính thống từ `rules/verified_sources.yaml`."""
+    path = _find_verified_sources_path()
+    if not path:
+        return []
+    raw = path.read_text(encoding="utf-8")
+    try:
+        import yaml  # type: ignore
+
+        parsed = yaml.safe_load(raw)
+        items: list[str] = []
+
+        def _walk(node) -> None:
+            if isinstance(node, list):
+                for el in node:
+                    _walk(el)
+            elif isinstance(node, dict):
+                for val in node.values():
+                    _walk(val)
+            elif isinstance(node, str) and node.strip():
+                items.append(node.strip())
+
+        _walk(parsed)
+        return items
+    except ImportError:
+        return [m.strip() for m in re.findall(r'"([^"]+)"', raw) if m.strip()]
+
+
+def _normalize_text(text: str) -> str:
+    return re.sub(r"[^0-9a-zA-ZÀ-ỹ]+", " ", text.lower()).strip()
+
+
+def is_whitelisted_source(citation: str, whitelist: list[str] | None = None) -> bool:
+    """Kiểm tra tên nguồn trích dẫn ngoài có thuộc danh mục trắng `verified_sources.yaml` không."""
+    sources = whitelist if whitelist is not None else load_verified_sources()
+    if not sources:
+        return True
+    cit_norm = _normalize_text(citation)
+    if not cit_norm:
+        return False
+
+    # Tách phần tên chính trước dấu ngoặc đơn hoặc dấu phẩy (VD: "Guyton and Hall (14th ed.)" -> "Guyton and Hall")
+    cit_base = _normalize_text(re.split(r"[\(,]", citation, maxsplit=1)[0])
+
+    for entry in sources:
+        entry_norm = _normalize_text(entry)
+        if not entry_norm:
+            continue
+        if entry_norm in cit_norm:
+            return True
+        if cit_base and len(cit_base) >= 3 and cit_base in entry_norm:
+            return True
+        # Hỗ trợ các cụm viết tắt có dấu "/" trong whitelist (VD: "ACC / AHA", "StatPearls / NCBI Bookshelf")
+        for sub in re.split(r"\s*/\s*|\s*–\s*", entry):
+            sub_norm = _normalize_text(re.sub(r"\([^)]*\)", "", sub))
+            if len(sub_norm) >= 3 and sub_norm in cit_norm:
+                return True
+    return False
 
 
 @dataclass
@@ -36,6 +109,8 @@ def validate_tsv_file(
     tsv_path: str | Path,
     card_type: Literal["mcq", "cloze"],
     media_dir: str | Path | None = None,
+    strict: bool = False,
+    allow_external_notes: bool = True,
 ) -> ValidationReport:
     """
     Kiểm định toàn diện tệp .tsv trước khi nhập vào Anki:
@@ -43,10 +118,17 @@ def validate_tsv_file(
     - Kiểm tra chính xác số cột (10 cho Cloze, 12 cho MCQ)
     - Kiểm tra trùng lặp id, trường `my note` rỗng
     - Kiểm tra cú pháp Cloze {{c1::...}} hoặc tính hợp lệ đáp án MCQ & không có tiền tố A./B.
-    - Kiểm tra tham chiếu ảnh <img src="..."> tồn tại trong media_dir (nếu truyền vào)
+    - Kiểm tra khoang cách ly kiến thức ngoài & danh mục nguồn chính thống (Whitelist)
+    - Kiểm tra tham chiếu ảnh <img src="..."> tồn tại trong media_dir (mức ERR nếu strict=True)
     """
     path = Path(tsv_path)
     report = ValidationReport(tsv_path=str(path), card_type=card_type)
+
+    def _record_issue(msg: str) -> None:
+        if strict:
+            report.errors.append(msg)
+        else:
+            report.warnings.append(msg)
 
     if not path.exists():
         report.errors.append(f"Không tìm thấy tệp TSV: {path}")
@@ -82,6 +164,7 @@ def validate_tsv_file(
 
     seen_ids: set[str] = set()
     media_path = Path(media_dir) if media_dir else None
+    whitelist = load_verified_sources()
 
     for line_no, line in data_lines:
         report.total_rows += 1
@@ -120,6 +203,35 @@ def validate_tsv_file(
                 report.errors.append(f"Dòng {line_no} ({card_id}): thiếu `Dap an`.")
             if not row["Source"].strip():
                 report.errors.append(f"Dòng {line_no} ({card_id}): thiếu `Source`.")
+
+            src_val = row["Source"].strip()
+            note_val = row["note"].strip()
+            has_ext_src = " | " in src_val
+            if not allow_external_notes:
+                if has_ext_src or note_val:
+                    report.errors.append(
+                        f"Dòng {line_no} ({card_id}): chế độ `--no-external-notes` không cho phép nguồn ngoài hoặc nội dung trong `note`."
+                    )
+            else:
+                if has_ext_src:
+                    ext_part = src_val.split(" | ", 1)[1].strip()
+                    if not is_whitelisted_source(ext_part, whitelist):
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): nguồn ngoài '{ext_part}' không nằm trong whitelist `verified_sources.yaml`."
+                        )
+                    if not note_val or EXTERNAL_CLOZE_MARKER not in note_val:
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): `Source` có nguồn ngoài nhưng `note` thiếu thẻ `{EXTERNAL_CLOZE_MARKER} ...]`."
+                        )
+                elif note_val:
+                    if EXTERNAL_CLOZE_MARKER not in note_val:
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): trường `note` có nội dung nhưng thiếu trích dẫn `{EXTERNAL_CLOZE_MARKER} ...]`."
+                        )
+                    _record_issue(
+                        f"Dòng {line_no} ({card_id}): trường `note` có bổ sung ngoài nhưng `Source` chưa nối thêm ` | <Tên nguồn>`."
+                    )
+
             img_field = row["Image"]
         else:
             if not row["Question"].strip():
@@ -145,6 +257,36 @@ def validate_tsv_file(
                 report.errors.append(f"Dòng {line_no} ({card_id}): thiếu `explanation`.")
             if not row["source"].strip():
                 report.errors.append(f"Dòng {line_no} ({card_id}): thiếu `source`.")
+
+            src_val = row["source"].strip()
+            exp_val = row["explanation"]
+            has_ext_src = " | " in src_val
+            has_ext_block = EXTERNAL_MCQ_MARKER in exp_val
+            if not allow_external_notes:
+                if has_ext_src or has_ext_block or "<hr>" in exp_val.lower():
+                    report.errors.append(
+                        f"Dòng {line_no} ({card_id}): chế độ `--no-external-notes` không cho phép khối bổ sung ngoài hoặc `<hr>`."
+                    )
+            else:
+                if has_ext_src:
+                    ext_part = src_val.split(" | ", 1)[1].strip()
+                    if not is_whitelisted_source(ext_part, whitelist):
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): nguồn ngoài '{ext_part}' không nằm trong whitelist `verified_sources.yaml`."
+                        )
+                    if "<hr>" not in exp_val.lower() or not has_ext_block:
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): `source` có nguồn ngoài nhưng `explanation` thiếu khối cách ly `<hr>...{EXTERNAL_MCQ_MARKER}`."
+                        )
+                elif has_ext_block:
+                    if "<hr>" not in exp_val.lower():
+                        _record_issue(
+                            f"Dòng {line_no} ({card_id}): `explanation` có `{EXTERNAL_MCQ_MARKER}` nhưng thiếu thẻ `<hr>` ngăn cách."
+                        )
+                    _record_issue(
+                        f"Dòng {line_no} ({card_id}): `explanation` có bổ sung ngoài nhưng `source` chưa nối thêm ` | <Tên nguồn>`."
+                    )
+
             img_field = row["image"]
 
         # Kiểm tra tệp ảnh tham chiếu
@@ -152,7 +294,7 @@ def validate_tsv_file(
             for match in IMG_SRC_RE.finditer(img_field):
                 img_name = match.group(1)
                 if not (media_path / img_name).exists():
-                    report.warnings.append(
+                    _record_issue(
                         f"Dòng {line_no} ({card_id}): không tìm thấy tệp ảnh '{img_name}' trong '{media_path}'."
                     )
 

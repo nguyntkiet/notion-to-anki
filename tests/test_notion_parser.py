@@ -57,6 +57,35 @@ class TestNotionParser(unittest.TestCase):
             self.assertEqual(len(doc.all_images), 1)
             self.assertIsNotNone(doc.all_images[0].source_path)
 
+    def test_parse_standalone_image_file(self):
+        img_file = ROOT_DIR / "tests/fixtures/sample_export/Hình minh họa/Sơ đồ tiền tải.png"
+        doc = parse_notion_export(img_file, module_tag="TIM")
+        self.assertEqual(len(doc.sections), 1)
+        self.assertEqual(len(doc.all_images), 1)
+        self.assertTrue(doc.all_images[0].normalized_name.startswith("ump_tim_01_"))
+        self.assertIsNotNone(doc.all_images[0].source_path)
+
+    def test_parse_image_only_directory(self):
+        img_dir = ROOT_DIR / "tests/fixtures/sample_export/Hình minh họa"
+        doc = parse_notion_export(img_dir, module_tag="TIM")
+        self.assertEqual(len(doc.sections), 1)
+        self.assertEqual(len(doc.all_images), 1)
+
+    def test_md_image_with_parentheses_and_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            img_path = tmp_path / "hinh_(1).png"
+            img_path.write_bytes(b"fake-png-bytes")
+            md_path = tmp_path / "BaiHoc.md"
+            md_path.write_text(
+                '# Tiêu đề\n\n![Sơ đồ](hinh_(1).png "Chú thích ảnh")\n',
+                encoding="utf-8",
+            )
+            doc = parse_notion_export(md_path, module_tag="TEST")
+            self.assertEqual(len(doc.all_images), 1)
+            self.assertEqual(doc.all_images[0].decoded_ref, "hinh_(1).png")
+            self.assertIsNotNone(doc.all_images[0].source_path)
+
 
 if __name__ == "__main__":
     unittest.main()

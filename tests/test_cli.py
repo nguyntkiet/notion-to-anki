@@ -34,6 +34,47 @@ class TestCliWorkflow(unittest.TestCase):
             exported_imgs = list((out / "media").glob("ump_timmach_01_*.png"))
             self.assertEqual(len(exported_imgs), 1)
 
+    def test_cli_prepare_standalone_image_no_external_notes(self):
+        img_file = ROOT_DIR / "tests/fixtures/sample_export/Hình minh họa/Sơ đồ tiền tải.png"
+        with tempfile.TemporaryDirectory() as tmp:
+            code = main(
+                [
+                    "prepare",
+                    str(img_file),
+                    "--module",
+                    "ANH",
+                    "--type",
+                    "mcq",
+                    "--no-external-notes",
+                    "--output",
+                    tmp,
+                ]
+            )
+            self.assertEqual(code, 0)
+            out = Path(tmp)
+            pack = (out / "agent_prompt_pack_anh.md").read_text(encoding="utf-8")
+            self.assertIn("--no-external-notes", pack)
+            exported_imgs = list((out / "media").glob("ump_anh_01_*.png"))
+            self.assertEqual(len(exported_imgs), 1)
+
+    def test_chunk_sections_splits_by_chars_and_images(self):
+        from ump_anki.llm_client import _chunk_sections
+        from ump_anki.notion_parser import ParsedSection
+
+        secs = [
+            ParsedSection(
+                breadcrumb=f"Doc.md > Sec {i}",
+                heading_level=1,
+                heading_title=f"Sec {i}",
+                content="A" * 500,
+                images=[],
+            )
+            for i in range(5)
+        ]
+        chunks = _chunk_sections(secs, max_chars=1300, max_images=6)
+        self.assertGreaterEqual(len(chunks), 2)
+        self.assertEqual(sum(len(c) for c in chunks), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,12 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
         manifest = export_media_bundle(doc, out_dir)
-        prompt_pack = build_agent_prompt_pack(doc, args.type, out_dir)
+        prompt_pack = build_agent_prompt_pack(
+            doc,
+            args.type,
+            out_dir,
+            allow_external_notes=not args.no_external_notes,
+        )
     finally:
         if doc.temp_extract_dir:
             shutil.rmtree(doc.temp_extract_dir, ignore_errors=True)
@@ -50,6 +55,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     load_dotenv()
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
+    allow_ext = not args.no_external_notes
 
     doc = parse_notion_export(args.input_path, module_tag=args.module)
     try:
@@ -64,22 +70,48 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
         if args.type in ("mcq", "both"):
             print("[2/3] Đang sinh bộ thẻ MCQ - KIET (12 cột)...")
-            mcq_batch = gen.generate_mcq_cards(doc, aku_result)
+            mcq_batch = gen.generate_mcq_cards(
+                doc, aku_result, allow_external_notes=allow_ext
+            )
             mcq_tsv = export_mcq_tsv(mcq_batch.cards, out_dir / f"{args.module.lower()}_mcq.tsv")
             cov = check_aku_coverage(aku_path, mcq_batch.covered_aku_ids)
-            rep = validate_tsv_file(mcq_tsv, "mcq", media_dir=out_dir / "media")
+            rep = validate_tsv_file(
+                mcq_tsv,
+                "mcq",
+                media_dir=out_dir / "media",
+                strict=True,
+                allow_external_notes=allow_ext,
+            )
             print(f"  -> Xuất: {mcq_tsv} ({rep.total_rows} thẻ | Phủ AKU: {cov['coverage_percent']}%)")
+            if cov["missing_count"] > 0:
+                print(
+                    f"  -> [LỖI ZERO-OMISSION MCQ]: Còn thiếu {cov['missing_count']} AKU: {cov['missing_aku_ids']}"
+                )
+                return 1
             if not rep.is_valid:
                 print("  -> [LỖI KIỂM ĐỊNH MCQ]:", rep.errors)
                 return 1
 
         if args.type in ("cloze", "both"):
             print("[2/3] Đang sinh bộ thẻ Cloze card - KIET (10 cột)...")
-            clz_batch = gen.generate_cloze_cards(doc, aku_result)
+            clz_batch = gen.generate_cloze_cards(
+                doc, aku_result, allow_external_notes=allow_ext
+            )
             clz_tsv = export_cloze_tsv(clz_batch.cards, out_dir / f"{args.module.lower()}_cloze.tsv")
             cov = check_aku_coverage(aku_path, clz_batch.covered_aku_ids)
-            rep = validate_tsv_file(clz_tsv, "cloze", media_dir=out_dir / "media")
+            rep = validate_tsv_file(
+                clz_tsv,
+                "cloze",
+                media_dir=out_dir / "media",
+                strict=True,
+                allow_external_notes=allow_ext,
+            )
             print(f"  -> Xuất: {clz_tsv} ({rep.total_rows} thẻ | Phủ AKU: {cov['coverage_percent']}%)")
+            if cov["missing_count"] > 0:
+                print(
+                    f"  -> [LỖI ZERO-OMISSION CLOZE]: Còn thiếu {cov['missing_count']} AKU: {cov['missing_aku_ids']}"
+                )
+                return 1
             if not rep.is_valid:
                 print("  -> [LỖI KIỂM ĐỊNH CLOZE]:", rep.errors)
                 return 1
@@ -92,7 +124,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    rep = validate_tsv_file(args.tsv_path, args.type, media_dir=args.media_dir)
+    rep = validate_tsv_file(
+        args.tsv_path,
+        args.type,
+        media_dir=args.media_dir,
+        strict=args.strict,
+        allow_external_notes=not args.no_external_notes,
+    )
     print(f"Kiểm định: {rep.tsv_path} | Loại: {rep.card_type.upper()} | Số thẻ: {rep.total_rows}")
     if rep.answer_distribution:
         print(f"Phân bố đáp án MCQ: {rep.answer_distribution}")
@@ -112,7 +150,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ump-anki",
-        description="Công cụ chuyển đổi bài soạn Notion (.md/.zip + ảnh) sang Anki TSV chuẩn UMP.",
+        description="Công cụ chuyển đổi bài soạn Notion (.md/.zip + ảnh hoặc ảnh rời) sang Anki TSV chuẩn UMP.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -120,21 +158,31 @@ def build_parser() -> argparse.ArgumentParser:
         "prepare",
         help="Chế độ Hybrid 1 (không dùng API): tiền xử lý Notion + gom ảnh + tạo gói Prompt cho AI Agent.",
     )
-    p_prep.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, hoặc tệp .md từ Notion")
+    p_prep.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
     p_prep.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
     p_prep.add_argument("--type", choices=["mcq", "cloze", "both"], default="both")
     p_prep.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
+    p_prep.add_argument(
+        "--no-external-notes",
+        action="store_true",
+        help="Đóng nguồn tuyệt đối: cấm thêm kiến thức ngoài bài soạn vào note/explanation.",
+    )
     p_prep.set_defaults(func=cmd_prepare)
 
     p_gen = sub.add_parser(
         "generate",
         help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất TSV.",
     )
-    p_gen.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, hoặc tệp .md từ Notion")
+    p_gen.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
     p_gen.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
     p_gen.add_argument("--type", choices=["mcq", "cloze", "both"], required=True)
     p_gen.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
     p_gen.add_argument("--model", default=None, help="Tên model Gemini (mặc định đọc từ GEMINI_MODEL)")
+    p_gen.add_argument(
+        "--no-external-notes",
+        action="store_true",
+        help="Đóng nguồn tuyệt đối: cấm thêm kiến thức ngoài bài soạn vào note/explanation.",
+    )
     p_gen.set_defaults(func=cmd_generate)
 
     p_val = sub.add_parser(
@@ -144,6 +192,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("tsv_path", help="Đường dẫn tệp .tsv cần kiểm định")
     p_val.add_argument("--type", choices=["mcq", "cloze"], required=True)
     p_val.add_argument("--media-dir", default=None, help="Thư mục chứa ảnh để đối chiếu thẻ <img>")
+    p_val.add_argument(
+        "--strict",
+        action="store_true",
+        help="Bật kiểm định nghiêm ngặt: thiếu ảnh, nguồn ngoài whitelist, hoặc sai khoang cách ly sẽ bị [FAIL].",
+    )
+    p_val.add_argument(
+        "--no-external-notes",
+        action="store_true",
+        help="Từ chối mọi thẻ có chứa nguồn ngoài hoặc khối bổ sung kiến thức ngoài bài.",
+    )
     p_val.set_defaults(func=cmd_validate)
 
     return parser

@@ -113,9 +113,72 @@ class TestSchemasExporterValidator(unittest.TestCase):
             self.assertEqual(len(data_lines), 1)
             self.assertEqual(len(data_lines[0].split("\t")), len(CLOZE_COLUMNS))
 
-            report = validate_tsv_file(tsv_path, "cloze")
+            report = validate_tsv_file(tsv_path, "cloze", strict=True)
             self.assertTrue(report.is_valid, msg=str(report.errors))
             self.assertEqual(report.total_rows, 1)
+
+    def test_strict_validator_rejects_unwhitelisted_source(self):
+        cards = [
+            McqCardKiet(
+                id="UMP_TIM_MCQ_003",
+                Question="Tiền tải tăng khi nào?",
+                A="Tăng thể tích cuối tâm trương",
+                B="Giảm hồi lưu tĩnh mạch",
+                C="Giảm thể tích nhát bóp",
+                D="Co thắt tiểu động mạch",
+                Correct_answer="A",
+                explanation=(
+                    "<b>Đáp án đúng (A):</b> Theo bài soạn.<hr>"
+                    "<b>[Bổ sung chính thống – Nguồn: Blog Y Khoa Troi Noi]:</b> Ghi chú ngoài."
+                ),
+                source="Sinh lý Tim mạch.md > 1. Tiền tải | Blog Y Khoa Troi Noi",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv_path = export_mcq_tsv(cards, Path(tmp) / "bad_src.tsv")
+            report = validate_tsv_file(tsv_path, "mcq", strict=True)
+            self.assertFalse(report.is_valid)
+            self.assertTrue(any("whitelist" in e for e in report.errors))
+
+    def test_strict_validator_rejects_missing_image_in_media_dir(self):
+        cards = [
+            ClozeCardKiet(
+                id="UMP_TIM_CLZ_002",
+                **{
+                    "Cau hoi": "Xem hình {{c1::tiền tải}}.",
+                    "Dap an": "tiền tải",
+                    "Image": '<img src="khong_ton_tai.png">',
+                    "Source": "Sinh lý Tim mạch.md > 1. Tiền tải",
+                },
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            media_dir = Path(tmp) / "media"
+            media_dir.mkdir()
+            tsv_path = export_cloze_tsv(cards, Path(tmp) / "missing_img.tsv")
+            report = validate_tsv_file(tsv_path, "cloze", media_dir=media_dir, strict=True)
+            self.assertFalse(report.is_valid)
+            self.assertTrue(any("khong_ton_tai.png" in e for e in report.errors))
+
+    def test_no_external_notes_rejects_external_blocks(self):
+        cards = [
+            McqCardKiet(
+                id="UMP_TIM_MCQ_004",
+                Question="Tiền tải là gì?",
+                A="Áp lực/thể tích cuối tâm trương",
+                B="Sức cản ngoại biên",
+                C="Tần số tim",
+                D="Áp suất động mạch chủ",
+                Correct_answer="A",
+                explanation="<b>Đáp án đúng (A):</b> Theo bài.<hr><b>[Bổ sung chính thống – Nguồn: Guyton and Hall]:</b> Thêm.",
+                source="Sinh lý Tim mạch.md > 1. Tiền tải | Guyton and Hall",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv_path = export_mcq_tsv(cards, Path(tmp) / "ext.tsv")
+            report = validate_tsv_file(tsv_path, "mcq", allow_external_notes=False)
+            self.assertFalse(report.is_valid)
+            self.assertTrue(any("--no-external-notes" in e for e in report.errors))
 
 
 if __name__ == "__main__":

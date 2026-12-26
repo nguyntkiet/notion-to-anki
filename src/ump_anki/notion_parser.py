@@ -10,10 +10,22 @@ from pathlib import Path
 from urllib.parse import unquote
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)")
 HTML_IMG_RE = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\'][^>]*>', re.IGNORECASE)
 NOTION_UUID_SUFFIX_RE = re.compile(r"\s+[0-9a-fA-F]{32}$")
 CODE_FENCE_RE = re.compile(r"^\s*```")
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+
+
+def _clean_md_image_target(raw_target: str) -> str:
+    """Tách bỏ phần title tùy chọn ('...' hoặc \"...\") và dấu <...> bọc quanh đường dẫn ảnh."""
+    target = raw_target.strip()
+    title_match = re.match(r'^(.+?)\s+(?:"[^"]*"|\'[^\']*\')\s*$', target)
+    if title_match:
+        target = title_match.group(1).strip()
+    if target.startswith("<") and target.endswith(">"):
+        target = target[1:-1].strip()
+    return target
 
 
 @dataclass
@@ -157,7 +169,13 @@ def _resolve_image_path(md_dir: Path, root_dir: Path, raw_ref: str) -> tuple[str
     return decoded, None
 
 
-def _extract_input_root(input_path: Path) -> tuple[list[Path], Path, str | None]:
+def _collect_image_files(root: Path) -> list[Path]:
+    return sorted(
+        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+    )
+
+
+def _extract_input_root(input_path: Path) -> tuple[list[Path], list[Path], Path, str | None]:
     if not input_path.exists():
         raise FileNotFoundError(f"Không tìm thấy đường dẫn đầu vào: {input_path}")
 
@@ -170,32 +188,76 @@ def _extract_input_root(input_path: Path) -> tuple[list[Path], Path, str | None]
             with zipfile.ZipFile(nz, "r") as zf2:
                 zf2.extractall(tmp_path)
         md_files = sorted(tmp_path.rglob("*.md"))
-        if not md_files:
-            raise ValueError(f"Tệp ZIP không chứa bất kỳ tệp .md nào: {input_path}")
-        return md_files, tmp_path, tmp_dir
+        img_files = _collect_image_files(tmp_path)
+        if not md_files and not img_files:
+            raise ValueError(f"Tệp ZIP không chứa tệp .md hoặc hình ảnh nào: {input_path}")
+        return md_files, img_files, tmp_path, tmp_dir
 
     if input_path.is_dir():
         md_files = sorted(input_path.rglob("*.md"))
-        if not md_files:
-            raise ValueError(f"Thư mục không chứa bất kỳ tệp .md nào: {input_path}")
-        return md_files, input_path, None
+        img_files = _collect_image_files(input_path)
+        if not md_files and not img_files:
+            raise ValueError(f"Thư mục không chứa tệp .md hoặc hình ảnh nào: {input_path}")
+        return md_files, img_files, input_path, None
 
     if input_path.is_file() and input_path.suffix.lower() == ".md":
-        return [input_path], input_path.parent, None
+        return [input_path], [], input_path.parent, None
+
+    if input_path.is_file() and input_path.suffix.lower() in IMAGE_EXTENSIONS:
+        return [], [input_path], input_path.parent, None
 
     raise ValueError(
-        f"Định dạng đầu vào không được hỗ trợ: {input_path}. Hãy dùng tệp .md, thư mục chứa .md, hoặc tệp .zip xuất từ Notion."
+        f"Định dạng đầu vào không được hỗ trợ: {input_path}. Hãy dùng tệp .md, tệp ảnh (.png/.jpg/...), thư mục, hoặc tệp .zip xuất từ Notion."
     )
 
 
 def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> ParsedNotionDocument:
-    """Phân tích gói Notion Markdown + ảnh thành cây ngữ cảnh phân cấp không mất dữ liệu."""
+    """Phân tích gói Notion Markdown + ảnh (hoặc ảnh rời) thành cây ngữ cảnh phân cấp không mất dữ liệu."""
     src = Path(input_path)
-    md_files, root_dir, temp_dir = _extract_input_root(src)
+    md_files, standalone_images, root_dir, temp_dir = _extract_input_root(src)
 
     sections: list[ParsedSection] = []
     all_images: list[ParsedImage] = []
     img_counter = 0
+
+    if not md_files and standalone_images:
+        for idx, img_path in enumerate(standalone_images, start=1):
+            clean_img_name = clean_notion_filename(img_path.name)
+            resolved = img_path.resolve()
+            img_counter += 1
+            norm_name = _normalize_image_name(module_tag, img_counter, clean_img_name, resolved)
+            img_tag = f'<img src="{norm_name}">'
+            breadcrumb = (
+                f"{clean_img_name}"
+                if len(standalone_images) == 1
+                else f"{src.name} > Hình ảnh {idx}: {clean_img_name}"
+            )
+            parsed_img = ParsedImage(
+                original_ref=img_path.name,
+                decoded_ref=clean_img_name,
+                alt_text=Path(clean_img_name).stem,
+                source_path=str(resolved),
+                normalized_name=norm_name,
+                anki_img_tag=img_tag,
+                section_breadcrumb=breadcrumb,
+            )
+            all_images.append(parsed_img)
+            sections.append(
+                ParsedSection(
+                    breadcrumb=breadcrumb,
+                    heading_level=1,
+                    heading_title=Path(clean_img_name).stem,
+                    content=f"[HÌNH ẢNH: {norm_name} | alt='{parsed_img.alt_text}' | tag={img_tag}]",
+                    images=[parsed_img],
+                )
+            )
+        return ParsedNotionDocument(
+            source_file=str(src.name),
+            module_tag=module_tag,
+            sections=sections,
+            all_images=all_images,
+            temp_extract_dir=temp_dir,
+        )
 
     for md_file in md_files:
         clean_doc_name = clean_notion_filename(md_file.name)
@@ -250,7 +312,7 @@ def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> Pars
             def _handle_md_img(m: re.Match) -> str:
                 nonlocal img_counter
                 alt_text = m.group(1).strip()
-                raw_ref = m.group(2).strip()
+                raw_ref = _clean_md_image_target(m.group(2))
                 decoded_ref, resolved = _resolve_image_path(md_file.parent, root_dir, raw_ref)
                 img_counter += 1
                 norm_name = _normalize_image_name(module_tag, img_counter, decoded_ref, resolved)
