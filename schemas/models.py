@@ -65,7 +65,7 @@ class AtomicKnowledgeUnit(BaseModel):
         default_factory=list, description="Danh sách tên ảnh chuẩn hóa liên quan"
     )
     suggested_ump_pattern: str = Field(
-        ..., description="Mô hình ra đề UMP phù hợp nhất (1 trong 8 mô hình)"
+        ..., description="Mô hình câu hỏi phù hợp nhất (1 trong 9 mô hình: 1–8 thi UMP hoặc 9 học thuộc/nhớ bài)"
     )
 
 

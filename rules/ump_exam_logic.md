@@ -1,6 +1,6 @@
 # Quy tắc Tư duy Ra đề chuẩn Trường Y – Đại học Y Dược TP.HCM (UMP)
 
-Tài liệu này trừu tượng hóa 8 mô hình câu hỏi trọng tâm thường gặp trong các kỳ thi lượng giá Y khoa tại UMP. Mọi ví dụ bên dưới đều là ví dụ minh họa nguyên bản, bám sát sách giáo khoa y khoa kinh điển.
+Tài liệu này trừu tượng hóa 9 mô hình câu hỏi trọng tâm: gồm 8 mô hình tư duy lượng giá thường gặp trong các kỳ thi Y khoa tại UMP (Nhận biết – Vận dụng – Vận dụng cao) và 1 mô hình chuyên cho **Học thuộc – Nhớ bài chủ động (Active Recall)**. Mọi ví dụ bên dưới đều là ví dụ minh họa nguyên bản, bám sát sách giáo khoa y khoa kinh điển.
 
 ## 1. Tình huống lâm sàng hỏi cơ chế (Case → Mechanism)
 - **Cấu trúc:** Cung cấp bệnh sử ngắn gọn, triệu chứng lâm sàng và/hoặc chỉ số cận lâm sàng đặc trưng. Thay vì hỏi thẳng tên bệnh, câu hỏi yêu cầu giải thích **cơ chế sinh lý bệnh, miễn dịch, giải phẫu hoặc dược lý** gây ra biểu hiện đó.
@@ -37,3 +37,11 @@ Tài liệu này trừu tượng hóa 8 mô hình câu hỏi trọng tâm thư�
   - Độ dài, cấu trúc ngữ pháp và mức độ chuyên môn giữa các phương án phải đồng đều để tránh lộ đáp án đúng.
   - **Không dùng** các phương án lười biếng như `"Tất cả đều đúng"`, `"A và B đúng"`, `"Không có đáp án đúng"`.
   - Phân bố đều vị trí đáp án đúng (A, B, C, D) trong toàn bộ bộ thẻ.
+
+## 9. Học thuộc – Nhớ bài chủ động (Active Recall / Rote Memorization)
+- **Mục đích:** Ngoài các câu hỏi nhận biết/vận dụng/vận dụng cao theo cấu trúc đề thi (mô hình 1–8), cho phép tạo thẻ **học thuộc, nhớ nhanh chi tiết bài học** bằng lặp lại ngắt quãng (FSRS) mà không cần gượng ép nhồi vào tình huống lâm sàng phức tạp.
+- **Đối tượng áp dụng:** Mốc giải phẫu, định nghĩa nguyên văn, phân loại/giai đoạn, ngưỡng cắt – trị số bình thường, tên enzyme/thụ thể/vi khuẩn, tên thuốc – nhóm thuốc – tác dụng phụ kinh điển, danh sách tiêu chuẩn dễ quên.
+- **Cách triển khai theo từng loại thẻ:**
+  - **Với `Cloze card - KIET` (ưu tiên cho học thuộc):** Che đúng 1–3 từ khóa hoặc con số cốt lõi (`{{c1::...}}`), nên dùng gợi ý ngắn `{{c1::đáp án::gợi ý}}` để chống mơ hồ (VD: `{{c1::120/80 mmHg::ngưỡng}}`). Nếu một danh sách liệt kê quá dài (> 4 mục), tách thành nhiều thẻ ngắn hoặc nhóm theo tiêu chí thay vì nhồi tất cả vào 1 thẻ.
+  - **Với `MCQ - KIET`:** Đặt câu hỏi trực diện, ngắn gọn ở mức **Nhớ / Nhận biết** (1 ý hỏi trọng tâm, 1 đáp án đúng, 3 phương án nhiễu cùng nhóm trong bài), giúp luyện phản xạ nhớ bài nhanh nhưng vẫn giữ nguyên tắc nhiễu cân xứng và không lộ đáp án.
+- **Nguyên tắc phối hợp:** Giữ cân bằng hợp lý giữa mô hình 9 (nhớ chắc từng chi tiết nền tảng) và mô hình 1–8 (tư duy cơ chế – lâm sàng – vận dụng cao chuẩn đề thi UMP).

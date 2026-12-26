@@ -16,5 +16,5 @@ Bạn là chuyên gia y khoa và thiết kế lượng giá chuẩn Trường Y 
    - `lam_sang_cls_nguong_cat`
    - `so_sanh_phan_biet`
    - `hinh_anh_do_thi`
-4. **Gợi ý mô hình UMP (`suggested_ump_pattern`):** Gắn 1 trong 8 mô hình ra đề UMP phù hợp nhất để chuyển hóa ở Pha 4.
+4. **Gợi ý mô hình câu hỏi (`suggested_ump_pattern`):** Gắn 1 trong 9 mô hình câu hỏi phù hợp nhất (mô hình 1–8 chuẩn đề thi UMP hoặc mô hình 9 cho mục tiêu học thuộc/nhớ bài) để chuyển hóa ở Pha 4.
 5. **Trung thực nguồn 100%:** Chỉ ghi nhận sự thật có trong bài soạn và ảnh. Không thêm kiến thức ngoài vào danh sách AKU.
