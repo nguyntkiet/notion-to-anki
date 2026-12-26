@@ -21,8 +21,9 @@ Khi người dùng yêu cầu tạo bộ thẻ Anki từ bài soạn Notion tron
      - Kiến thức bổ sung chính thống đặt trong trường `note`.
    - `Source` / `source`: ghi đường dẫn mục bài Notion + tên nguồn chính thống (nếu thẻ có trích dẫn nguồn ngoài).
    - `my note`: luôn để trống `""`.
-5. **Pha 5 – Kiểm định bắt buộc trước khi bàn giao:**
+5. **Pha 5 – Kiểm định bắt buộc & đóng gói ZIP trước khi bàn giao:**
    ```bash
-   ump-anki validate workspace/output/<file>.tsv --type <mcq|cloze> --media-dir workspace/output/media
+   ump-anki validate workspace/output/<file>.tsv --type <mcq|cloze> --media-dir workspace/output/media --strict
+   ump-anki bundle workspace/output/<file>.tsv --media-dir workspace/output/media --output workspace/output/<module>_anki_bundle.zip
    ```
-   Chỉ bàn giao khi kết quả trả về `[PASS]`.
+   Chỉ bàn giao tệp `.zip` khi kết quả kiểm định trả về `[PASS]`.

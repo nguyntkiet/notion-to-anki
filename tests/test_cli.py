@@ -75,6 +75,35 @@ class TestCliWorkflow(unittest.TestCase):
         self.assertGreaterEqual(len(chunks), 2)
         self.assertEqual(sum(len(c) for c in chunks), 5)
 
+    def test_cli_bundle_creates_zip_with_tsv_and_media(self):
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            tsv_file = tmp_path / "sample_mcq.tsv"
+            tsv_file.write_text("#separator:tab\n", encoding="utf-8")
+            media_dir = tmp_path / "media"
+            media_dir.mkdir()
+            (media_dir / "img_01.png").write_bytes(b"png-data")
+            out_zip = tmp_path / "bundle.zip"
+
+            code = main(
+                [
+                    "bundle",
+                    str(tsv_file),
+                    "--media-dir",
+                    str(media_dir),
+                    "--output",
+                    str(out_zip),
+                ]
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue(out_zip.exists())
+            with zipfile.ZipFile(out_zip, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("sample_mcq.tsv", names)
+                self.assertIn("media/img_01.png", names)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ from .llm_client import GeminiAnkiGenerator, build_agent_prompt_pack
 from .media_manager import export_media_bundle
 from .notion_parser import parse_notion_export
 from .qa_validator import check_aku_coverage, validate_tsv_file
-from .tsv_exporter import export_cloze_tsv, export_mcq_tsv
+from .tsv_exporter import export_anki_bundle_zip, export_cloze_tsv, export_mcq_tsv
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
@@ -68,12 +68,15 @@ def cmd_generate(args: argparse.Namespace) -> int:
         aku_path.write_text(aku_result.model_dump_json(indent=2), encoding="utf-8")
         print(f"  -> Đã trích xuất {len(aku_result.akus)} AKU ({aku_path})")
 
+        generated_tsvs: list[Path] = []
+
         if args.type in ("mcq", "both"):
             print("[2/3] Đang sinh bộ thẻ MCQ - KIET (12 cột)...")
             mcq_batch = gen.generate_mcq_cards(
                 doc, aku_result, allow_external_notes=allow_ext
             )
             mcq_tsv = export_mcq_tsv(mcq_batch.cards, out_dir / f"{args.module.lower()}_mcq.tsv")
+            generated_tsvs.append(mcq_tsv)
             cov = check_aku_coverage(aku_path, mcq_batch.covered_aku_ids)
             rep = validate_tsv_file(
                 mcq_tsv,
@@ -98,6 +101,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 doc, aku_result, allow_external_notes=allow_ext
             )
             clz_tsv = export_cloze_tsv(clz_batch.cards, out_dir / f"{args.module.lower()}_cloze.tsv")
+            generated_tsvs.append(clz_tsv)
             cov = check_aku_coverage(aku_path, clz_batch.covered_aku_ids)
             rep = validate_tsv_file(
                 clz_tsv,
@@ -116,7 +120,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 print("  -> [LỖI KIỂM ĐỊNH CLOZE]:", rep.errors)
                 return 1
 
-        print(f"[3/3] Hoàn tất! Đừng quên chép {manifest['copied_count']} ảnh trong `{out_dir / 'media'}` vào thư mục `collection.media` của Anki.")
+        bundle_zip = export_anki_bundle_zip(
+            generated_tsvs,
+            out_dir / "media",
+            out_dir / f"{args.module.lower()}_anki_bundle.zip",
+        )
+        print(
+            f"[3/3] Hoàn tất! Đã đóng gói sẵn TSV + {manifest['copied_count']} ảnh vào: {bundle_zip}"
+        )
         return 0
     finally:
         if doc.temp_extract_dir:
@@ -147,6 +158,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bundle(args: argparse.Namespace) -> int:
+    zip_out = export_anki_bundle_zip(args.tsv_paths, args.media_dir, args.output)
+    print(f"[OK] Đã đóng gói TSV + ảnh thành tệp ZIP: {zip_out}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ump-anki",
@@ -171,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gen = sub.add_parser(
         "generate",
-        help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất TSV.",
+        help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất ZIP (TSV + ảnh).",
     )
     p_gen.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
     p_gen.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
@@ -203,6 +220,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Từ chối mọi thẻ có chứa nguồn ngoài hoặc khối bổ sung kiến thức ngoài bài.",
     )
     p_val.set_defaults(func=cmd_validate)
+
+    p_bun = sub.add_parser(
+        "bundle",
+        help="Đóng gói tệp .tsv và thư mục ảnh media/ thành một tệp .zip duy nhất.",
+    )
+    p_bun.add_argument("tsv_paths", nargs="+", help="Một hoặc nhiều tệp .tsv cần đóng gói")
+    p_bun.add_argument("--media-dir", default="workspace/output/media", help="Thư mục chứa ảnh media")
+    p_bun.add_argument(
+        "--output",
+        default="workspace/output/anki_bundle.zip",
+        help="Đường dẫn tệp .zip đầu ra",
+    )
+    p_bun.set_defaults(func=cmd_bundle)
 
     return parser
 
