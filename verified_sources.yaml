@@ -1,0 +1,51 @@
+# Danh muc nguon y khoa chinh thong duoc phep trich dan (Whitelist)
+# Tuyet doi khong trich dan tu blog ca nhan, dien dan, tai lieu troi noi chua kiem chung.
+
+vietnam_official:
+  - "Giáo trình chính quy Trường Y – Đại học Y Dược TP. Hồ Chí Minh (UMP)"
+  - "Hướng dẫn chẩn đoán và điều trị – Bộ Y tế Việt Nam"
+  - "Dược thư Quốc gia Việt Nam"
+
+classic_textbooks:
+  internal_medicine:
+    - "Harrison's Principles of Internal Medicine"
+    - "Goldman-Cecil Medicine"
+  physiology:
+    - "Guyton and Hall Textbook of Medical Physiology"
+    - "Boron & Boulpaep Medical Physiology"
+    - "Costanzo Physiology"
+  pathology:
+    - "Robbins & Cotran Pathologic Basis of Disease"
+  pharmacology:
+    - "Goodman & Gilman's The Pharmacological Basis of Therapeutics"
+    - "Katzung Basic & Clinical Pharmacology"
+  anatomy_histology_embryology:
+    - "Gray's Anatomy for Students"
+    - "Netter's Atlas of Human Anatomy"
+    - "Moore Clinically Oriented Anatomy"
+    - "Junqueira's Basic Histology"
+    - "Langman's Medical Embryology"
+  microbiology_immunology:
+    - "Jawetz, Melnick, & Adelberg's Medical Microbiology"
+    - "Murray Medical Microbiology"
+    - "Abbas Cellular and Molecular Immunology"
+  biochemistry_genetics:
+    - "Harper's Illustrated Biochemistry"
+    - "Lippincott Illustrated Reviews: Biochemistry"
+    - "Thompson & Thompson Genetics in Medicine"
+  board_review_reference:
+    - "First Aid for the USMLE Step 1"
+
+clinical_databases_and_guidelines:
+  - "UpToDate"
+  - "DynaMed"
+  - "StatPearls / NCBI Bookshelf"
+  - "PubMed / NEJM / The Lancet / JAMA / BMJ"
+  - "WHO (World Health Organization)"
+  - "CDC (Centers for Disease Control and Prevention)"
+  - "ESC (European Society of Cardiology)"
+  - "ACC / AHA (American College of Cardiology / American Heart Association)"
+  - "ADA (American Diabetes Association)"
+  - "KDIGO (Kidney Disease: Improving Global Outcomes)"
+  - "GOLD (Global Initiative for Chronic Obstructive Lung Disease)"
+  - "GINA (Global Initiative for Asthma)"
