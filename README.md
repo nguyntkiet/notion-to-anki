@@ -58,9 +58,10 @@ pip install -e ".[gemini]"
    ```
    *(Thêm `--no-external-notes` nếu muốn đóng nguồn tuyệt đối 100%, không cho phép bổ sung kiến thức ngoài vào `note`/`explanation`.)*
 3. Đưa `workspace/output/agent_prompt_pack_timmach.md` kèm ảnh trong `workspace/output/media/` cho AI Agent của bạn để sinh tệp `.tsv`.
-4. Kiểm định 0% lỗi vỡ cột trước khi nhập vào Anki và đóng gói thành 1 tệp `.zip` (gồm `.tsv` + `media/`):
+4. Kiểm định 0% lỗi vỡ cột trước khi nhập vào Anki, sau đó xuất gói **`.apkg`** (nhập 1 bước vào Anki) và/hoặc **`.zip`** (chứa `.tsv` + `media/` để gửi riêng):
    ```bash
    ump-anki validate workspace/output/timmach_mcq.tsv --type mcq --media-dir workspace/output/media --strict
+   ump-anki apkg workspace/output/timmach_mcq.tsv --media-dir workspace/output/media --deck "UMP::TIMMACH" --output workspace/output/timmach_anki_deck.apkg
    ump-anki bundle workspace/output/timmach_mcq.tsv --media-dir workspace/output/media --output workspace/output/timmach_anki_bundle.zip
    ```
    *(Cờ `--strict` bật kiểm định nghiêm ngặt: thiếu ảnh trong `media/`, nguồn ngoài danh mục Whitelist hoặc sai khoang cách ly đều bị báo `[FAIL]`.)*
@@ -71,7 +72,7 @@ pip install -e ".[gemini]"
    cp .env.example .env
    ```
    Sau đó điền `GEMINI_API_KEY` vào `.env`.
-2. Chạy toàn bộ quy trình 5 pha tự động (Structured Outputs JSON → Zero-Omission Retry → QA Validator Strict → xuất `.zip` gồm `.tsv` + ảnh):
+2. Chạy toàn bộ quy trình 5 pha tự động (Structured Outputs JSON → Zero-Omission Retry → QA Validator Strict → xuất cả `.apkg` và `.zip`):
    ```bash
    ump-anki generate workspace/input/bai_hoc.zip --module TIMMACH --type both --output workspace/output
    ```

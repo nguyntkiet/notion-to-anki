@@ -104,6 +104,85 @@ class TestCliWorkflow(unittest.TestCase):
                 self.assertIn("sample_mcq.tsv", names)
                 self.assertIn("media/img_01.png", names)
 
+    def test_cli_apkg_creates_valid_anki_package(self):
+        import json
+        import sqlite3
+        import zipfile
+        from schemas.models import ClozeCardKiet, McqCardKiet
+        from ump_anki.tsv_exporter import export_cloze_tsv, export_mcq_tsv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mcq_tsv = export_mcq_tsv(
+                [
+                    McqCardKiet(
+                        id="UMP_TEST_MCQ_001",
+                        Question="Câu hỏi test?",
+                        A="Đáp án A",
+                        B="Đáp án B",
+                        C="Đáp án C",
+                        D="Đáp án D",
+                        Correct_answer="A",
+                        explanation="Giải thích.",
+                        image='<img src="img_01.png">',
+                        source="Test.md > Mục 1",
+                    )
+                ],
+                tmp_path / "test_mcq.tsv",
+            )
+            clz_tsv = export_cloze_tsv(
+                [
+                    ClozeCardKiet(
+                        id="UMP_TEST_CLZ_001",
+                        **{
+                            "Cau hoi": "Test {{c1::clz1}} và {{c2::clz2}}.",
+                            "Dap an": "clz1, clz2",
+                            "Source": "Test.md > Mục 2",
+                        },
+                    )
+                ],
+                tmp_path / "test_clz.tsv",
+            )
+            media_dir = tmp_path / "media"
+            media_dir.mkdir()
+            (media_dir / "img_01.png").write_bytes(b"png-data")
+            out_apkg = tmp_path / "deck.apkg"
+
+            code = main(
+                [
+                    "apkg",
+                    str(mcq_tsv),
+                    str(clz_tsv),
+                    "--media-dir",
+                    str(media_dir),
+                    "--deck",
+                    "UMP::Test",
+                    "--output",
+                    str(out_apkg),
+                ]
+            )
+            self.assertEqual(code, 0)
+            self.assertTrue(out_apkg.exists())
+            with zipfile.ZipFile(out_apkg, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("collection.anki2", names)
+                self.assertIn("media", names)
+                self.assertIn("0", names)
+                media_map = json.loads(zf.read("media").decode("utf-8"))
+                self.assertEqual(media_map, {"0": "img_01.png"})
+                db_bytes = zf.read("collection.anki2")
+
+            db_file = tmp_path / "check.anki2"
+            db_file.write_bytes(db_bytes)
+            conn = sqlite3.connect(str(db_file))
+            try:
+                note_count = conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+                card_count = conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+                self.assertEqual(note_count, 2)
+                self.assertEqual(card_count, 3)  # 1 MCQ + 2 Cloze cards (c1, c2)
+            finally:
+                conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ except ImportError:
     def load_dotenv() -> None:
         return None
 
+from .apkg_exporter import export_apkg_from_tsv
 from .llm_client import GeminiAnkiGenerator, build_agent_prompt_pack
 from .media_manager import export_media_bundle
 from .notion_parser import parse_notion_export
@@ -125,8 +126,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
             out_dir / "media",
             out_dir / f"{args.module.lower()}_anki_bundle.zip",
         )
+        apkg_file = export_apkg_from_tsv(
+            generated_tsvs,
+            out_dir / "media",
+            out_dir / f"{args.module.lower()}_anki_deck.apkg",
+            deck_name=f"UMP::{args.module.upper()}",
+        )
         print(
-            f"[3/3] Hoàn tất! Đã đóng gói sẵn TSV + {manifest['copied_count']} ảnh vào: {bundle_zip}"
+            f"[3/3] Hoàn tất! Đã đóng gói {manifest['copied_count']} ảnh:\n"
+            f"  - Gói Anki 1 bước (.apkg): {apkg_file}\n"
+            f"  - Gói ZIP (.tsv + media): {bundle_zip}"
         )
         return 0
     finally:
@@ -164,10 +173,21 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_apkg(args: argparse.Namespace) -> int:
+    apkg_out = export_apkg_from_tsv(
+        args.tsv_paths,
+        args.media_dir,
+        args.output,
+        deck_name=args.deck,
+    )
+    print(f"[OK] Đã xuất gói Anki hoàn chỉnh (.apkg): {apkg_out} (Deck: {args.deck})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ump-anki",
-        description="Công cụ chuyển đổi bài soạn Notion (.md/.zip + ảnh hoặc ảnh rời) sang Anki TSV chuẩn UMP.",
+        description="Công cụ chuyển đổi bài soạn Notion (.md/.zip + ảnh hoặc ảnh rời) sang Anki TSV/ZIP/APKG chuẩn UMP.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -188,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gen = sub.add_parser(
         "generate",
-        help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất ZIP (TSV + ảnh).",
+        help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất cả .apkg và .zip.",
     )
     p_gen.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
     p_gen.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
@@ -233,6 +253,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Đường dẫn tệp .zip đầu ra",
     )
     p_bun.set_defaults(func=cmd_bundle)
+
+    p_apkg = sub.add_parser(
+        "apkg",
+        help="Xuất trực tiếp tệp .tsv và thư mục ảnh media/ thành gói .apkg (nhập 1 bước vào Anki).",
+    )
+    p_apkg.add_argument("tsv_paths", nargs="+", help="Một hoặc nhiều tệp .tsv cần đóng gói")
+    p_apkg.add_argument("--media-dir", default="workspace/output/media", help="Thư mục chứa ảnh media")
+    p_apkg.add_argument("--deck", default="UMP Notion Deck", help="Tên bộ thẻ (Deck) trong Anki")
+    p_apkg.add_argument(
+        "--output",
+        default="workspace/output/anki_deck.apkg",
+        help="Đường dẫn tệp .apkg đầu ra",
+    )
+    p_apkg.set_defaults(func=cmd_apkg)
 
     return parser
 
