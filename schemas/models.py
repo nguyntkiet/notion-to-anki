@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -37,6 +38,32 @@ MCQ_COLUMNS: list[str] = [
 
 CLOZE_SYNTAX_RE = re.compile(r"\{\{c[1-9]\d*::.+?\}\}", re.DOTALL)
 OPTION_PREFIX_RE = re.compile(r"^\s*[A-Ea-e]\s*[\.\)\:\-]\s+")
+YEAR_SEGMENT_RE = re.compile(r"^y\d+$", re.IGNORECASE)
+
+
+def _slug_compact_ascii(text: str) -> str:
+    text = text.replace("đ", "d").replace("Đ", "D")
+    normalized = unicodedata.normalize("NFKD", text)
+    ascii_only = normalized.encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "", ascii_only.lower())
+
+
+def build_card_id_prefix(deck_or_module: str) -> str:
+    """
+    Chuyển tên deck/module thành tiền tố ID chuẩn:
+    VD: 'Y3::Nội tiết::thuốc tuyến giáp' -> 'noitiet_thuoctuyengiap'
+    (tự động loại bỏ phân cấp năm học như Y1, Y2, Y3...).
+    """
+    raw_parts = [p.strip() for p in re.split(r"::|>|/", deck_or_module) if p.strip()]
+    kept = [p for p in raw_parts if not YEAR_SEGMENT_RE.match(p)]
+    slugs = [_slug_compact_ascii(p) for p in kept]
+    slugs = [s for s in slugs if s]
+    return "_".join(slugs) if slugs else "ump"
+
+
+def format_card_id(deck_or_module: str, index: int) -> str:
+    """Sinh mã thẻ dạng `<mon>_<bai>_<NNN>`, ví dụ `noitiet_thuoctuyengiap_001`."""
+    return f"{build_card_id_prefix(deck_or_module)}_{index:03d}"
 
 
 class AtomicKnowledgeUnit(BaseModel):

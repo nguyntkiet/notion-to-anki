@@ -180,6 +180,19 @@ class TestSchemasExporterValidator(unittest.TestCase):
             self.assertFalse(report.is_valid)
             self.assertTrue(any("--no-external-notes" in e for e in report.errors))
 
+    def test_format_card_id_strips_academic_year(self):
+        from schemas.models import format_card_id
+
+        self.assertEqual(
+            format_card_id("Y3::Nội tiết::thuốc tuyến giáp", 1),
+            "noitiet_thuoctuyengiap_001",
+        )
+        self.assertEqual(
+            format_card_id("y1::Giải phẫu::Chi trên", 12),
+            "giaiphau_chitren_012",
+        )
+        self.assertEqual(format_card_id("TIMMACH", 5), "timmach_005")
+
 
 if __name__ == "__main__":
     unittest.main()

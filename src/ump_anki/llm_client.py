@@ -11,6 +11,7 @@ from schemas.models import (
     AkuDecompositionResult,
     ClozeBatchResult,
     McqBatchResult,
+    format_card_id,
 )
 from .notion_parser import ParsedNotionDocument
 
@@ -339,11 +340,10 @@ class GeminiAnkiGenerator:
             all_cards.extend(batch_retry.cards)
             covered_ids.update(batch_retry.covered_aku_ids)
 
-        # Đánh lại ID thẻ tuần tự tránh trùng lặp giữa các chunk
-        prefix = "MCQ" if card_kind == "mcq" else "CLZ"
-        mod_clean = doc.module_tag.upper().replace(" ", "_")
+        # Đánh lại ID thẻ tuần tự theo quy ước <mon>_<bai>_<NNN> (bỏ năm học Y1/Y2/Y3...)
+        id_source = deck_name or doc.module_tag
         for idx, card in enumerate(all_cards, start=1):
-            card.id = f"UMP_{mod_clean}_{prefix}_{idx:03d}"
+            card.id = format_card_id(id_source, idx)
 
         return schema_cls(cards=all_cards, covered_aku_ids=sorted(covered_ids))
 
@@ -352,9 +352,14 @@ class GeminiAnkiGenerator:
         doc: ParsedNotionDocument,
         aku_result: AkuDecompositionResult,
         allow_external_notes: bool = True,
+        deck_name: str | None = None,
     ) -> McqBatchResult:
         return self._generate_cards_chunked(
-            doc, aku_result, card_kind="mcq", allow_external_notes=allow_external_notes
+            doc,
+            aku_result,
+            card_kind="mcq",
+            allow_external_notes=allow_external_notes,
+            deck_name=deck_name,
         )
 
     def generate_cloze_cards(
@@ -362,7 +367,12 @@ class GeminiAnkiGenerator:
         doc: ParsedNotionDocument,
         aku_result: AkuDecompositionResult,
         allow_external_notes: bool = True,
+        deck_name: str | None = None,
     ) -> ClozeBatchResult:
         return self._generate_cards_chunked(
-            doc, aku_result, card_kind="cloze", allow_external_notes=allow_external_notes
+            doc,
+            aku_result,
+            card_kind="cloze",
+            allow_external_notes=allow_external_notes,
+            deck_name=deck_name,
         )

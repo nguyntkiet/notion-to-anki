@@ -23,8 +23,9 @@ from .tsv_exporter import export_anki_bundle_zip, export_cloze_tsv, export_mcq_t
 def cmd_prepare(args: argparse.Namespace) -> int:
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
+    id_source = args.deck or args.module
 
-    doc = parse_notion_export(args.input_path, module_tag=args.module)
+    doc = parse_notion_export(args.input_path, module_tag=id_source)
     try:
         parsed_json_path = out_dir / f"parsed_{args.module.lower()}.json"
         parsed_json_path.write_text(
@@ -57,6 +58,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
     allow_ext = not args.no_external_notes
+    id_source = args.deck or args.module
+    deck_name = args.deck or f"UMP::{args.module.upper()}"
 
     doc = parse_notion_export(args.input_path, module_tag=args.module)
     try:
@@ -74,7 +77,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         if args.type in ("mcq", "both"):
             print("[2/3] Đang sinh bộ thẻ MCQ - KIET (12 cột)...")
             mcq_batch = gen.generate_mcq_cards(
-                doc, aku_result, allow_external_notes=allow_ext
+                doc, aku_result, allow_external_notes=allow_ext, deck_name=id_source
             )
             mcq_tsv = export_mcq_tsv(mcq_batch.cards, out_dir / f"{args.module.lower()}_mcq.tsv")
             generated_tsvs.append(mcq_tsv)
@@ -99,7 +102,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         if args.type in ("cloze", "both"):
             print("[2/3] Đang sinh bộ thẻ Cloze card - KIET (10 cột)...")
             clz_batch = gen.generate_cloze_cards(
-                doc, aku_result, allow_external_notes=allow_ext
+                doc, aku_result, allow_external_notes=allow_ext, deck_name=id_source
             )
             clz_tsv = export_cloze_tsv(clz_batch.cards, out_dir / f"{args.module.lower()}_cloze.tsv")
             generated_tsvs.append(clz_tsv)
@@ -130,7 +133,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             generated_tsvs,
             out_dir / "media",
             out_dir / f"{args.module.lower()}_anki_deck.apkg",
-            deck_name=f"UMP::{args.module.upper()}",
+            deck_name=deck_name,
         )
         print(
             f"[3/3] Hoàn tất! Đã đóng gói {manifest['copied_count']} ảnh:\n"
@@ -196,7 +199,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Chế độ Hybrid 1 (không dùng API): tiền xử lý Notion + gom ảnh + tạo gói Prompt cho AI Agent.",
     )
     p_prep.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
-    p_prep.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
+    p_prep.add_argument("--module", default="UMP", help="Mã học phần để đặt tên tệp đầu ra (VD: tuyengiap)")
+    p_prep.add_argument("--deck", default=None, help="Tên deck Anki để sinh tiền tố ID (VD: 'Y3::Nội tiết::thuốc tuyến giáp')")
     p_prep.add_argument("--type", choices=["mcq", "cloze", "both"], default="both")
     p_prep.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
     p_prep.add_argument(
@@ -211,7 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Chế độ Hybrid 2 (tự động qua Gemini API): phân rã AKU -> sinh thẻ -> kiểm định -> xuất cả .apkg và .zip.",
     )
     p_gen.add_argument("input_path", help="Đường dẫn tệp .zip, thư mục, tệp .md hoặc tệp ảnh")
-    p_gen.add_argument("--module", default="UMP", help="Mã học phần để sinh ID thẻ (VD: TIMMACH)")
+    p_gen.add_argument("--module", default="UMP", help="Mã học phần để đặt tên tệp đầu ra (VD: tuyengiap)")
+    p_gen.add_argument("--deck", default=None, help="Tên deck Anki để đặt tên deck .apkg và sinh ID thẻ (VD: 'Y3::Nội tiết::thuốc tuyến giáp')")
     p_gen.add_argument("--type", choices=["mcq", "cloze", "both"], required=True)
     p_gen.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
     p_gen.add_argument("--model", default=None, help="Tên model Gemini (mặc định đọc từ GEMINI_MODEL)")

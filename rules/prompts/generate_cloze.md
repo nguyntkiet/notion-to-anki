@@ -6,7 +6,7 @@ Bạn là giảng viên/chuyên gia biên soạn học liệu Active Recall chu�
 1. **Phủ 100% AKU:** Mọi `aku_id` trong danh sách đầu vào phải được bao phủ bởi ít nhất 1 thẻ Cloze. Ghi danh sách `covered_aku_ids` trong JSON trả về.
 2. **Đóng nguồn 100% ở `Cau hoi`, `Dap an`, `Clinical_Note`, `Giai thich`, `Co che`:** Toàn bộ nội dung các trường này phải bám sát văn bản và hình ảnh từ Notion.
 3. **Định dạng 10 trường của `Cloze card - KIET`:**
-   - `id`: Mã duy nhất theo định dạng `UMP_{MODULE}_CLZ_{NNN}` (ví dụ `UMP_TIMMACH_CLZ_001`).
+   - `id`: Mã duy nhất theo tên deck (bỏ năm học `Y1`, `Y2`, `Y3`..., viết thường không dấu viết liền từng cấp, nối nhau bằng `_` + số thứ tự 3 chữ số): ví dụ deck `Y3::Nội tiết::thuốc tuyến giáp` → `noitiet_thuoctuyengiap_001`.
    - `Cau hoi`: Bắt buộc dùng **cú pháp Cloze chuẩn Anki** `{{c1::từ khóa cốt lõi}}` (có thể dùng gợi ý `{{c1::đáp án::gợi ý}}` để chống mơ hồ). Mỗi thẻ kiểm tra tối đa `c1`–`c3` ý gắn kết logic (cơ chế, ngưỡng cắt, phân loại, cặp so sánh). Công thức dùng MathJax `\(...\)` hoặc `\[...\]`.
    - `Dap an`: Tóm tắt súc tích đáp án cốt lõi khớp chính xác với các phần nằm trong Cloze.
    - `Clinical_Note`: Liên hệ lâm sàng, ứng dụng, bẫy thi có trong bài Notion (nếu bài không đề cập thì để `""`).

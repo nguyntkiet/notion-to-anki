@@ -6,7 +6,7 @@ Bạn là giảng viên/chuyên gia biên soạn đề thi Trường Y – Đạ
 1. **Phủ 100% AKU:** Mọi `aku_id` trong danh sách đầu vào phải được bao phủ bởi ít nhất 1 thẻ MCQ. Ghi danh sách `covered_aku_ids` trong JSON trả về.
 2. **Đóng nguồn 100% ở Câu hỏi & Đáp án:** Không thêm dữ kiện mới ngoài bài soạn Notion vào câu hỏi/đáp án, không tự ý sửa đáp án gốc.
 3. **Định dạng 12 trường của `MCQ - KIET`:**
-   - `id`: Mã duy nhất theo định dạng `UMP_{MODULE}_MCQ_{NNN}` (ví dụ `UMP_TIMMACH_MCQ_001`).
+   - `id`: Mã duy nhất theo tên deck (bỏ năm học `Y1`, `Y2`, `Y3`..., viết thường không dấu viết liền từng cấp, nối nhau bằng `_` + số thứ tự 3 chữ số): ví dụ deck `Y3::Nội tiết::thuốc tuyến giáp` → `noitiet_thuoctuyengiap_001`.
    - `Question`: Hành văn theo 9 mô hình câu hỏi (bao gồm cả câu vận dụng/lâm sàng chuẩn UMP và câu hỏi trực diện mức Nhớ/Học thuộc cho các mốc giải phẫu, chỉ số, phân loại, tên thuốc). Dùng MathJax `\(...\)` và `\[...\]` cho công thức. Từ phủ định phải viết `<b>KHÔNG</b>`, `<b>SAI</b>`, `<b>NGOẠI TRỪ</b>`.
    - `A`, `B`, `C`, `D`: **CHỈ ĐIỀN NỘI DUNG PHƯƠNG ÁN — TUYỆT ĐỐI KHÔNG VIẾT TIỀN TỐ `A. `, `B. `, `C. `, `D. `**.
    - `E`: Mặc định để chuỗi rỗng `""`; chỉ điền khi câu Dược lý/lâm sàng thực sự cần 5 lựa chọn.
