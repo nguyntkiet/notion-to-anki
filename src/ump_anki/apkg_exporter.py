@@ -13,13 +13,25 @@ from typing import Sequence
 
 from schemas.models import CLOZE_COLUMNS, CLOZE_NOTETYPE, MCQ_COLUMNS, MCQ_NOTETYPE
 
-# ID cố định để tránh Anki tạo trùng Note Type qua các lần import
-MCQ_MODEL_ID = 1700000001001
-CLOZE_MODEL_ID = 1700000001002
+# ID khớp chính xác với Note Type trên Anki của người dùng (trích xuất vào rules/anki_models.json)
+MCQ_MODEL_ID = 1777049034393
+CLOZE_MODEL_ID = 1777002347857
 
 CLOZE_INDEX_RE = re.compile(r"\{\{c([1-9]\d*)::")
 IMG_SRC_RE = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\']', re.IGNORECASE)
 HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _load_anki_models_config() -> dict:
+    candidates = [
+        Path.cwd() / "rules/anki_models.json",
+        Path(__file__).resolve().parents[2] / "rules/anki_models.json",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return json.loads(cand.read_text(encoding="utf-8"))
+    return {}
+
 
 DEFAULT_CSS = """.card {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
@@ -67,6 +79,8 @@ def _strip_html(text: str) -> str:
 
 
 def _build_models_json(deck_id: int, now_sec: int) -> dict:
+    cfg = _load_anki_models_config()
+
     def _make_flds(cols: list[str]) -> list[dict]:
         return [
             {
@@ -87,42 +101,76 @@ def _build_models_json(deck_id: int, now_sec: int) -> dict:
             for idx, col in enumerate(cols)
         ]
 
-    mcq_qfmt = (
-        '<div class="question">{{Question}}</div>'
-        "{{#image}}<div class=\"media\">{{image}}</div>{{/image}}"
-        '<div class="mcq-options">'
-        '<div class="mcq-opt"><b>A.</b> {{A}}</div>'
-        '<div class="mcq-opt"><b>B.</b> {{B}}</div>'
-        '<div class="mcq-opt"><b>C.</b> {{C}}</div>'
-        '<div class="mcq-opt"><b>D.</b> {{D}}</div>'
-        '{{#E}}<div class="mcq-opt"><b>E.</b> {{E}}</div>{{/E}}'
-        "</div>"
-    )
-    mcq_afmt = (
-        "{{FrontSide}}"
-        '<hr id="answer">'
-        '<div><b>Đáp án đúng: {{Correct_answer}}</b></div>'
-        '<div style="margin-top:8px;">{{explanation}}</div>'
-        '<div class="meta-source">Nguồn: {{source}}</div>'
-        '{{#my note}}<div style="margin-top:8px;"><i>{{my note}}</i></div>{{/my note}}'
-    )
+    mcq_cfg = cfg.get("mcq", {})
+    mcq_id = int(mcq_cfg.get("id", MCQ_MODEL_ID))
+    mcq_name = mcq_cfg.get("name", MCQ_NOTETYPE)
+    mcq_flds = mcq_cfg.get("fields", MCQ_COLUMNS)
+    mcq_css = mcq_cfg.get("css", DEFAULT_CSS)
+    mcq_mod = int(mcq_cfg.get("mtime_secs", now_sec))
+    mcq_tmpls_raw = mcq_cfg.get("templates") or [
+        {
+            "ord": 0,
+            "name": "Card 1",
+            "qfmt": (
+                '<div class="question">{{Question}}</div>'
+                "{{#image}}<div class=\"media\">{{image}}</div>{{/image}}"
+                '<div class="mcq-options">'
+                '<div class="mcq-opt"><b>A.</b> {{A}}</div>'
+                '<div class="mcq-opt"><b>B.</b> {{B}}</div>'
+                '<div class="mcq-opt"><b>C.</b> {{C}}</div>'
+                '<div class="mcq-opt"><b>D.</b> {{D}}</div>'
+                '{{#E}}<div class="mcq-opt"><b>E.</b> {{E}}</div>{{/E}}'
+                "</div>"
+            ),
+            "afmt": (
+                "{{FrontSide}}<hr id=\"answer\">"
+                '<div><b>Đáp án đúng: {{Correct_answer}}</b></div>'
+                '<div style="margin-top:8px;">{{explanation}}</div>'
+                '<div class="meta-source">Nguồn: {{source}}</div>'
+                '{{#my note}}<div style="margin-top:8px;"><i>{{my note}}</i></div>{{/my note}}'
+            ),
+        }
+    ]
 
-    cloze_qfmt = (
-        '<div>{{cloze:Cau hoi}}</div>'
-        '{{#Image}}<div class="media">{{Image}}</div>{{/Image}}'
-    )
-    cloze_afmt = (
-        '<div>{{cloze:Cau hoi}}</div>'
-        '{{#Image}}<div class="media">{{Image}}</div>{{/Image}}'
-        '<hr id="answer">'
-        '<div><b>Đáp án:</b> {{Dap an}}</div>'
-        '{{#Clinical_Note}}<div style="margin-top:6px;"><b>Lâm sàng:</b> {{Clinical_Note}}</div>{{/Clinical_Note}}'
-        '{{#Giai thich}}<div style="margin-top:6px;"><b>Giải thích:</b> {{Giai thich}}</div>{{/Giai thich}}'
-        '{{#Co che}}<div style="margin-top:6px;"><b>Cơ chế:</b> {{Co che}}</div>{{/Co che}}'
-        '{{#note}}<hr><div>{{note}}</div>{{/note}}'
-        '<div class="meta-source">Nguồn: {{Source}}</div>'
-        '{{#my note}}<div style="margin-top:8px;"><i>{{my note}}</i></div>{{/my note}}'
-    )
+    clz_cfg = cfg.get("cloze", {})
+    clz_id = int(clz_cfg.get("id", CLOZE_MODEL_ID))
+    clz_name = clz_cfg.get("name", CLOZE_NOTETYPE)
+    clz_flds = clz_cfg.get("fields", CLOZE_COLUMNS)
+    clz_css = clz_cfg.get("css", DEFAULT_CSS)
+    clz_mod = int(clz_cfg.get("mtime_secs", now_sec))
+    clz_tmpls_raw = clz_cfg.get("templates") or [
+        {
+            "ord": 0,
+            "name": "Cloze",
+            "qfmt": '<div>{{cloze:Cau hoi}}</div>{{#Image}}<div class="media">{{Image}}</div>{{/Image}}',
+            "afmt": (
+                '<div>{{cloze:Cau hoi}}</div>'
+                '{{#Image}}<div class="media">{{Image}}</div>{{/Image}}'
+                '<hr id="answer"><div><b>Đáp án:</b> {{Dap an}}</div>'
+                '{{#Clinical_Note}}<div><b>Lâm sàng:</b> {{Clinical_Note}}</div>{{/Clinical_Note}}'
+                '{{#Giai thich}}<div><b>Giải thích:</b> {{Giai thich}}</div>{{/Giai thich}}'
+                '{{#Co che}}<div><b>Cơ chế:</b> {{Co che}}</div>{{/Co che}}'
+                '{{#note}}<hr><div>{{note}}</div>{{/note}}'
+                '<div class="meta-source">Nguồn: {{Source}}</div>'
+            ),
+        }
+    ]
+
+    def _format_tmpls(raw_list: list[dict]) -> list[dict]:
+        return [
+            {
+                "name": t["name"],
+                "ord": t.get("ord", idx),
+                "qfmt": t["qfmt"],
+                "afmt": t["afmt"],
+                "bqfmt": "",
+                "bafmt": "",
+                "did": None,
+                "bfont": "",
+                "bsize": 0,
+            }
+            for idx, t in enumerate(raw_list)
+        ]
 
     common_latex_pre = (
         "\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n"
@@ -131,57 +179,33 @@ def _build_models_json(deck_id: int, now_sec: int) -> dict:
     )
 
     return {
-        str(MCQ_MODEL_ID): {
-            "id": MCQ_MODEL_ID,
-            "name": MCQ_NOTETYPE,
+        str(mcq_id): {
+            "id": mcq_id,
+            "name": mcq_name,
             "type": 0,
-            "mod": now_sec,
+            "mod": mcq_mod,
             "usn": -1,
             "sortf": 0,
             "did": deck_id,
-            "tmpls": [
-                {
-                    "name": "Card 1",
-                    "ord": 0,
-                    "qfmt": mcq_qfmt,
-                    "afmt": mcq_afmt,
-                    "bqfmt": "",
-                    "bafmt": "",
-                    "did": None,
-                    "bfont": "",
-                    "bsize": 0,
-                }
-            ],
-            "flds": _make_flds(MCQ_COLUMNS),
-            "css": DEFAULT_CSS,
+            "tmpls": _format_tmpls(mcq_tmpls_raw),
+            "flds": _make_flds(mcq_flds),
+            "css": mcq_css,
             "latexPre": common_latex_pre,
             "latexPost": "\\end{document}",
             "latexsvg": False,
             "req": [[0, "any", [1]]],
         },
-        str(CLOZE_MODEL_ID): {
-            "id": CLOZE_MODEL_ID,
-            "name": CLOZE_NOTETYPE,
+        str(clz_id): {
+            "id": clz_id,
+            "name": clz_name,
             "type": 1,
-            "mod": now_sec,
+            "mod": clz_mod,
             "usn": -1,
             "sortf": 0,
             "did": deck_id,
-            "tmpls": [
-                {
-                    "name": "Cloze",
-                    "ord": 0,
-                    "qfmt": cloze_qfmt,
-                    "afmt": cloze_afmt,
-                    "bqfmt": "",
-                    "bafmt": "",
-                    "did": None,
-                    "bfont": "",
-                    "bsize": 0,
-                }
-            ],
-            "flds": _make_flds(CLOZE_COLUMNS),
-            "css": DEFAULT_CSS,
+            "tmpls": _format_tmpls(clz_tmpls_raw),
+            "flds": _make_flds(clz_flds),
+            "css": clz_css,
             "latexPre": common_latex_pre,
             "latexPost": "\\end{document}",
             "latexsvg": False,
