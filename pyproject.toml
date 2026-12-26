@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ump-notion-to-anki"
+version = "1.0.0"
+description = "Hybrid pipeline converting Notion Markdown + Images into UMP-style Anki TSV decks (MCQ - KIET & Cloze card - KIET)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Nguyễn Tuấn Kiệt" }
+]
+dependencies = [
+    "pydantic>=2.0.0",
+    "pillow>=10.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+gemini = [
+    "google-genai>=1.0.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.scripts]
+ump-anki = "ump_anki.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["ump_anki*", "schemas*"]
