@@ -51,16 +51,18 @@ pip install -e ".[gemini]"
 ## Cách sử dụng
 
 ### Chế độ 1: Hybrid Agent (Không cần API Key)
-1. Xuất trang bài học từ Notion dạng **Markdown & CSV** (tệp `.zip` chứa `.md` + thư mục ảnh) và đặt vào `workspace/input/`.
+1. Xuất trang bài học từ Notion dạng **Markdown & CSV** (tệp `.zip` chứa `.md` + thư mục ảnh) và đặt vào `workspace/input/` (hoặc truyền trực tiếp tệp `.md`, thư mục, hay **tệp ảnh rời** `.png`/`.jpg`).
 2. Chạy bước tiền xử lý tất định (URL-decode ảnh tiếng Việt, đổi LaTeX sang MathJax Anki, gắn breadcrumb nguồn và gom gói prompt):
    ```bash
    ump-anki prepare workspace/input/bai_hoc.zip --module TIMMACH --type mcq --output workspace/output
    ```
+   *(Thêm `--no-external-notes` nếu muốn đóng nguồn tuyệt đối 100%, không cho phép bổ sung kiến thức ngoài vào `note`/`explanation`.)*
 3. Đưa `workspace/output/agent_prompt_pack_timmach.md` kèm ảnh trong `workspace/output/media/` cho AI Agent của bạn để sinh tệp `.tsv`.
 4. Kiểm định 0% lỗi vỡ cột trước khi nhập vào Anki:
    ```bash
-   ump-anki validate workspace/output/timmach_mcq.tsv --type mcq --media-dir workspace/output/media
+   ump-anki validate workspace/output/timmach_mcq.tsv --type mcq --media-dir workspace/output/media --strict
    ```
+   *(Cờ `--strict` bật kiểm định nghiêm ngặt: thiếu ảnh trong `media/`, nguồn ngoài danh mục Whitelist hoặc sai khoang cách ly đều bị báo `[FAIL]`.)*
 
 ### Chế độ 2: Python CLI tự động qua Gemini API
 1. Tạo tệp `.env` từ mẫu:
@@ -68,10 +70,11 @@ pip install -e ".[gemini]"
    cp .env.example .env
    ```
    Sau đó điền `GEMINI_API_KEY` vào `.env`.
-2. Chạy toàn bộ quy trình 5 pha tự động (Structured Outputs JSON → QA Validator → TSV):
+2. Chạy toàn bộ quy trình 5 pha tự động (Structured Outputs JSON → Zero-Omission Retry → QA Validator Strict → TSV):
    ```bash
    ump-anki generate workspace/input/bai_hoc.zip --module TIMMACH --type both --output workspace/output
    ```
+   *(Hỗ trợ thêm `--no-external-notes` nếu muốn cấm AI thêm kiến thức ngoài bài soạn.)*
 
 ---
 
@@ -90,25 +93,10 @@ python -m unittest discover -s tests -v
 
 ---
 
-## Cách đẩy lên một Repository mới trên GitHub
+## Đồng bộ Repository
 
-### Cách A: Dùng GitHub CLI (`gh`) — Nhanh nhất
 ```bash
-cd ump-notion-to-anki
-git init -b main
-git add .
-git commit -m "feat: initialize UMP Notion-to-Anki hybrid pipeline"
-gh repo create ump-notion-to-anki --public --source=. --remote=origin --push
+git clone https://github.com/nguyntkiet/notion-to-anki.git
+cd notion-to-anki
+pip install -e .
 ```
-
-### Cách B: Dùng Git tiêu chuẩn
-1. Tạo một repository trống mới tên `ump-notion-to-anki` trên GitHub (không chọn khởi tạo sẵn README/.gitignore/License).
-2. Chạy tại thư mục dự án:
-   ```bash
-   cd ump-notion-to-anki
-   git init -b main
-   git add .
-   git commit -m "feat: initialize UMP Notion-to-Anki hybrid pipeline"
-   git remote add origin https://github.com/<USERNAME>/ump-notion-to-anki.git
-   git push -u origin main
-   ```
