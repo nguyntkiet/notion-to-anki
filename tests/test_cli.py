@@ -339,8 +339,125 @@ class TestCliWorkflow(unittest.TestCase):
                 doc,
                 AkuDecompositionResult(module_tag="NOITIET", total_akus=1, akus=akus),
                 deck_name="Y3::Nội tiết::thuốc tuyến giáp",
+                difficulty="high_order",
             )
         self.assertEqual(res.cards[0].id, "noitiet_thuoctuyengiap_001")
+
+    def test_slide_roles_global_lesson_map_and_cross_slide_injection(self):
+        import types as py_types
+        from unittest.mock import patch
+        import pymupdf
+        from schemas.models import AkuDecompositionResult, AtomicKnowledgeUnit, McqBatchResult, McqCardKiet
+        from ump_anki.llm_client import GeminiAnkiGenerator, build_global_lesson_map
+        from ump_anki.notion_parser import parse_notion_export
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_path = tmp_path / "ump_lecture.pdf"
+            doc_pdf = pymupdf.open()
+            p1 = doc_pdf.new_page()
+            p1.insert_htmlbox((50, 50, 500, 300), "Mục tiêu học tập<br>1. Phân định các nhóm thuốc điều trị tuyến giáp")
+            p2 = doc_pdf.new_page()
+            p2.insert_htmlbox((50, 50, 500, 300), "Đặc điểm dược động học<br>Muối Iodide: thải qua thận, T 1/2 ?")
+            p3 = doc_pdf.new_page()
+            p3.insert_htmlbox((50, 50, 500, 300), "Clicker 1<br>BN nữ 45 tuổi được chẩn đoán suy giáp...")
+            p4 = doc_pdf.new_page()
+            p4.insert_htmlbox((50, 50, 500, 300), "Thông điệp quan trọng<br>An toàn phóng xạ là mối quan tâm lớn nhất")
+            doc_pdf.save(str(pdf_path))
+            doc_pdf.close()
+
+            parsed = parse_notion_export(pdf_path, module_tag="GIAP")
+            try:
+                gmap = build_global_lesson_map(parsed)
+                self.assertIn("[LEARNING_OBJECTIVES]", gmap)
+                self.assertIn("[CLICKER_QUESTION]", gmap)
+                self.assertIn("[TAKE_HOME_SUMMARY]", gmap)
+
+                # Kiểm tra CLI prepare với --difficulty high_order
+                out_dir = tmp_path / "prep_out"
+                code = main(
+                    [
+                        "prepare",
+                        str(pdf_path),
+                        "--module",
+                        "GIAP",
+                        "--type",
+                        "mcq",
+                        "--difficulty",
+                        "high_order",
+                        "--output",
+                        str(out_dir),
+                    ]
+                )
+                self.assertEqual(code, 0)
+                pack = (out_dir / "agent_prompt_pack_giap.md").read_text(encoding="utf-8")
+                self.assertIn("--difficulty high_order", pack)
+                self.assertIn("GLOBAL LESSON MAP", pack)
+
+                # Kiểm tra _generate_cards_chunked tự động đính kèm nội dung của slide liên kết chéo (cross_slide_refs)
+                captured_prompts: list[str] = []
+                gen = object.__new__(GeminiAnkiGenerator)
+                gen.model = "mock"
+                gen.rules = {
+                    "ump_exam_logic": "logic",
+                    "closed_world_policy": "policy",
+                    "slide_notes_logic": "slide",
+                    "verified_sources": "whitelist",
+                    "generate_mcq": "mcq",
+                    "generate_cloze": "cloze",
+                }
+                gen.max_chars_per_chunk = 100
+                gen.max_images_per_chunk = 1
+
+                class _CaptureModels:
+                    def generate_content(self, **kwargs):
+                        captured_prompts.append(str(kwargs["contents"][0]))
+                        batch = McqBatchResult(
+                            cards=[
+                                McqCardKiet(
+                                    id="tmp_001",
+                                    Question="Câu tổng hợp?",
+                                    A="A",
+                                    B="B",
+                                    C="C",
+                                    D="D",
+                                    Correct_answer="A",
+                                    explanation="<b>[Vận dụng cao]</b> <b>Đáp án đúng (A):</b> OK.",
+                                    source="ump_lecture.pdf > Slide 02 & Slide 04",
+                                )
+                            ],
+                            covered_aku_ids=["AKU_001"],
+                        )
+                        return type("Resp", (), {"text": batch.model_dump_json()})()
+
+                gen.client = type("FakeClient", (), {"models": _CaptureModels()})()
+                aku_cross = AtomicKnowledgeUnit(
+                    aku_id="AKU_001",
+                    section_breadcrumb=parsed.sections[1].breadcrumb,
+                    category="duoc_ly_pk_pd",
+                    fact_summary="Nối Slide 2 với Slide 4",
+                    suggested_ump_pattern="Mô hình 7",
+                    bloom_level="analyze",
+                    target_bloom_levels=["remember", "analyze"],
+                    slide_number=2,
+                    cross_slide_refs=[4],
+                )
+                fake_types = py_types.SimpleNamespace(GenerateContentConfig=lambda **kw: kw)
+                fake_genai = py_types.SimpleNamespace(types=fake_types)
+                fake_google = py_types.SimpleNamespace(genai=fake_genai)
+                with patch.dict(sys.modules, {"google": fake_google, "google.genai": fake_genai, "google.genai.types": fake_types}):
+                    gen.generate_mcq_cards(
+                        parsed,
+                        AkuDecompositionResult(module_tag="GIAP", total_akus=1, akus=[aku_cross]),
+                        difficulty="all",
+                    )
+                self.assertEqual(len(captured_prompts), 1)
+                self.assertIn("An toàn phóng xạ là mối quan tâm lớn nhất", captured_prompts[0])
+            finally:
+                if parsed.temp_extract_dir:
+                    import shutil
+
+                    shutil.rmtree(parsed.temp_extract_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

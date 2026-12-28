@@ -76,7 +76,8 @@ pip install -e ".[gemini]"
    ```bash
    ump-anki generate workspace/input/bai_hoc.zip --module TIMMACH --type both --output workspace/output
    ```
-   - Dùng `--checkpoint` để dừng sau bước phân rã AKU và tạo báo cáo duyệt nhanh các điểm chữ mờ (`uncertainty_flags`) và chi tiết đặc biệt (`P0_special`), sau đó chạy tiếp với `--from-akus workspace/output/akus_timmach.json`.
+   - Dùng `--difficulty {all,foundation,clinical,high_order}` (cả ở `prepare` và `generate`) để chọn phổ tư duy: `all` (mặc định – phủ kép đủ 4 bậc *Ghi nhớ, Thông hiểu, Vận dụng, Vận dụng cao*), `foundation` (*Nhớ + Hiểu*), `clinical` (*Hiểu + Vận dụng + Vận dụng cao*), `high_order` (*chuyên Vận dụng + Vận dụng cao*). Gói `.apkg` tự động gắn tag `bloom::1_ghi_nho` .. `bloom::4_van_dung_cao` để lọc ôn nhanh trong Anki.
+   - Dùng `--checkpoint` để dừng sau bước phân rã AKU và tạo báo cáo duyệt nhanh các điểm chữ mờ (`uncertainty_flags`), câu `Clicker` và chi tiết đặc biệt (`P0_special`), sau đó chạy tiếp với `--from-akus workspace/output/akus_timmach.json`.
    - Dùng `ump-anki review-akus workspace/output/akus_timmach.json` để tạo lại báo cáo Checkpoint bất cứ lúc nào.
    - Hỗ trợ thêm `--no-external-notes` nếu muốn cấm AI thêm kiến thức ngoài bài soạn.
 

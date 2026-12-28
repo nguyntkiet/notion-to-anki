@@ -381,6 +381,53 @@ class TestSchemasExporterValidator(unittest.TestCase):
             self.assertEqual(m1, {"0": "used.png"})
             self.assertEqual(m1, m2)
 
+    def test_bloom_distribution_and_apkg_tags(self):
+        import sqlite3
+        import zipfile
+        from ump_anki.apkg_exporter import export_apkg_from_tsv
+
+        mcq_cards = [
+            McqCardKiet(
+                id="giap_001",
+                Question="T1/2 của Levothyroxine là bao nhiêu?",
+                A="6–7 ngày",
+                B="1–2 ngày",
+                C="3,4–6 giờ",
+                D="2 tháng",
+                Correct_answer="A",
+                explanation="<b>[Ghi nhớ]</b> <b>Đáp án đúng (A):</b> Theo bảng dược động học Slide 17.",
+                source="Giap.pdf > Slide 17",
+            ),
+            McqCardKiet(
+                id="giap_002",
+                Question="Thai phụ 8 tuần bị cường giáp kèm tăng men gan cần lưu ý gì khi đổi từ Methimazole sang PTU?",
+                A="Theo dõi sát chức năng gan vì PTU có nguy cơ gây viêm gan nặng",
+                B="Không cần theo dõi vì PTU không chuyển hóa qua gan",
+                C="Phối hợp thêm I-131 liều thấp để giảm liều PTU",
+                D="Dùng lại Methimazole vì hiệu lực mạnh gấp 10 lần và an toàn cho thai",
+                Correct_answer="A",
+                explanation="<b>[Vận dụng cao]</b> <b>Đáp án đúng (A):</b> Tổng hợp Slide 17 và Slide 36.",
+                source="Giap.pdf > Slide 17 & Slide 36",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            tsv_path = export_mcq_tsv(mcq_cards, tmp_path / "bloom_mcq.tsv")
+            rep = validate_tsv_file(tsv_path, "mcq", strict=True)
+            self.assertTrue(rep.is_valid, msg=str(rep.errors))
+            self.assertEqual(rep.bloom_distribution, {"remember": 1, "analyze": 1})
+
+            apkg_path = export_apkg_from_tsv([tsv_path], None, tmp_path / "bloom.apkg", deck_name="Y3::NoiTiet")
+            with zipfile.ZipFile(apkg_path, "r") as zf:
+                db_tmp = tmp_path / "bloom.anki2"
+                db_tmp.write_bytes(zf.read("collection.anki2"))
+            conn = sqlite3.connect(str(db_tmp))
+            try:
+                tags = [r[0] for r in conn.execute("SELECT tags FROM notes ORDER BY id").fetchall()]
+            finally:
+                conn.close()
+            self.assertEqual(tags, [" bloom::1_ghi_nho ", " bloom::4_van_dung_cao "])
+
 
 if __name__ == "__main__":
     unittest.main()

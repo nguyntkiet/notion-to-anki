@@ -100,11 +100,48 @@ class UncertaintyFlagItem(BaseModel):
     )
 
 
+BloomLevel = Literal["remember", "understand", "apply", "analyze"]
+DifficultyMode = Literal["all", "foundation", "clinical", "high_order"]
+SlideRole = Literal[
+    "content",
+    "learning_objectives",
+    "take_home_summary",
+    "clicker_question",
+    "visual_diagram_only",
+    "supplemental_appendix",
+]
+
+BLOOM_BADGE_TO_LEVEL: dict[str, BloomLevel] = {
+    "ghi nhớ": "remember",
+    "nhớ": "remember",
+    "remember": "remember",
+    "thông hiểu": "understand",
+    "hiểu": "understand",
+    "understand": "understand",
+    "vận dụng": "apply",
+    "apply": "apply",
+    "vận dụng cao": "analyze",
+    "phân tích": "analyze",
+    "analyze": "analyze",
+}
+
+BLOOM_LEVEL_TO_ANKI_TAG: dict[BloomLevel, str] = {
+    "remember": "bloom::1_ghi_nho",
+    "understand": "bloom::2_thong_hieu",
+    "apply": "bloom::3_van_dung",
+    "analyze": "bloom::4_van_dung_cao",
+}
+
+
 class SlideIRItem(BaseModel):
     """Biểu diễn trung gian có trọng số (Weighted Slide IR) của 1 slide."""
 
     slide_number: int = Field(..., description="Số thứ tự trang slide (1-indexed)")
     title: str = Field(default="", description="Tiêu đề slide")
+    slide_role: SlideRole = Field(
+        default="content",
+        description="Vai trò của slide: content, learning_objectives, take_home_summary, clicker_question, visual_diagram_only, supplemental_appendix",
+    )
     printed_content: list[str] = Field(
         default_factory=list, description="Nội dung chữ in, bảng biểu, nhãn hình gốc trên slide"
     )
@@ -149,10 +186,26 @@ class AtomicKnowledgeUnit(BaseModel):
         default_factory=list, description="Danh sách tên ảnh chuẩn hóa liên quan"
     )
     suggested_ump_pattern: str = Field(
-        ..., description="Mô hình câu hỏi phù hợp nhất (1 trong 9 mô hình: 1–8 thi UMP hoặc 9 học thuộc/nhớ bài)"
+        ..., description="Mô hình câu hỏi phù hợp nhất (1 trong 10 mô hình UMP kèm gợi ý kỹ thuật nhiễu)"
+    )
+    bloom_level: BloomLevel = Field(
+        default="remember",
+        description="Bậc nhận thức chính: remember (Ghi nhớ), understand (Thông hiểu), apply (Vận dụng), analyze (Vận dụng cao)",
+    )
+    target_bloom_levels: list[BloomLevel] = Field(
+        default_factory=list,
+        description="Danh sách bậc cần sinh thẻ (hỗ trợ Phủ kép 2 lớp cho P0_special/P1_core, VD: ['remember', 'apply'])",
     )
     slide_number: int | None = Field(
         default=None, description="Số trang slide nguồn (nếu đầu vào là slide PDF)"
+    )
+    cross_slide_refs: list[int] = Field(
+        default_factory=list,
+        description="Các trang slide liên quan dùng để nối ngữ cảnh tổng hợp xuyên slide",
+    )
+    is_clicker_anchor: bool = Field(
+        default=False,
+        description="True nếu AKU xuất phát từ câu hỏi Clicker/lượng giá của giảng viên trên slide",
     )
     origin: Literal["slide_text", "slide_image", "handwritten", "combined"] | None = Field(
         default=None, description="Nguồn gốc chi tiết trên slide"

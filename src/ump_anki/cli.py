@@ -45,6 +45,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             out_dir,
             allow_external_notes=not args.no_external_notes,
             deck_name=args.deck,
+            difficulty=args.difficulty,
         )
     finally:
         if doc.temp_extract_dir:
@@ -52,6 +53,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
     print(f"[OK] Đã tiền xử lý ({doc.source_kind}): {doc.source_file}")
     print(f"  - Số mục ngữ cảnh / trang slide: {len(doc.sections)}")
+    print(f"  - Chế độ bậc nhận thức: {args.difficulty}")
     print(f"  - Ảnh trích xuất thành công: {manifest['copied_count']}/{manifest['total_referenced']}")
     if manifest["missing_count"]:
         print(f"  - [CẢNH BÁO] Thiếu {manifest['missing_count']} ảnh (xem media_manifest.json)")
@@ -76,6 +78,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
         slide_ir_path = out_dir / f"slide_ir_{safe_mod}.json"
         aku_path = out_dir / f"akus_{safe_mod}.json"
+        slide_ir = None
 
         if args.from_akus:
             aku_src = Path(args.from_akus)
@@ -85,9 +88,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
             aku_result = AkuDecompositionResult.model_validate_json(
                 aku_src.read_text(encoding="utf-8")
             )
+            if slide_ir_path.is_file():
+                from schemas.models import SlideIRBatchResult
+
+                slide_ir = SlideIRBatchResult.model_validate_json(
+                    slide_ir_path.read_text(encoding="utf-8")
+                )
             print(f"[1/3] Đã nạp {len(aku_result.akus)} AKU từ tệp checkpoint: {aku_src}")
         else:
-            slide_ir = None
             if doc.source_kind == "slide_pdf":
                 print("[1/4] Đang trích xuất Slide + Ghi chú viết tay (Weighted Slide IR)...")
                 slide_ir = gen.extract_slide_ir(doc)
@@ -95,7 +103,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 flag_cnt = sum(len(s.uncertainty_flags) for s in slide_ir.slides)
                 print(f"  -> Đã trích xuất {len(slide_ir.slides)} trang slide ({slide_ir_path}), uncertainty_flags={flag_cnt}")
 
-            print("[1/3] Đang phân rã Đơn vị Kiến thức Nguyên tử (AKU) từ chữ + ảnh...")
+            print("[1/3] Đang phân rã Đơn vị Kiến thức Nguyên tử (AKU) đa bậc Bloom từ chữ + ảnh...")
             aku_result = gen.decompose_akus(doc, slide_ir=slide_ir)
             aku_path.write_text(aku_result.model_dump_json(indent=2), encoding="utf-8")
             print(f"  -> Đã trích xuất {len(aku_result.akus)} AKU ({aku_path})")
@@ -113,9 +121,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
         generated_tsvs: list[Path] = []
 
         if args.type in ("mcq", "both"):
-            print("[2/3] Đang sinh bộ thẻ MCQ - KIET (12 cột)...")
+            print(f"[2/3] Đang sinh bộ thẻ MCQ - KIET (12 cột | chế độ: {args.difficulty})...")
             mcq_batch = gen.generate_mcq_cards(
-                doc, aku_result, allow_external_notes=allow_ext, deck_name=id_source
+                doc,
+                aku_result,
+                allow_external_notes=allow_ext,
+                deck_name=id_source,
+                difficulty=args.difficulty,
+                slide_ir=slide_ir,
             )
             mcq_tsv = export_mcq_tsv(mcq_batch.cards, out_dir / f"{safe_mod}_mcq.tsv")
             generated_tsvs.append(mcq_tsv)
@@ -144,9 +157,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 return 1
 
         if args.type in ("cloze", "both"):
-            print("[2/3] Đang sinh bộ thẻ Cloze card - KIET (10 cột)...")
+            print(f"[2/3] Đang sinh bộ thẻ Cloze card - KIET (10 cột | chế độ: {args.difficulty})...")
             clz_batch = gen.generate_cloze_cards(
-                doc, aku_result, allow_external_notes=allow_ext, deck_name=id_source
+                doc,
+                aku_result,
+                allow_external_notes=allow_ext,
+                deck_name=id_source,
+                difficulty=args.difficulty,
+                slide_ir=slide_ir,
             )
             clz_tsv = export_cloze_tsv(clz_batch.cards, out_dir / f"{safe_mod}_cloze.tsv")
             generated_tsvs.append(clz_tsv)
@@ -208,6 +226,8 @@ def cmd_review_akus(args: argparse.Namespace) -> int:
     print(f"  - Tổng AKU: {cov['total_akus']}")
     print(f"  - Chi tiết đặc biệt (P0_special): {cov['p0_total']}")
     print(f"  - Nguồn ghi chú viết tay: {cov['handwritten_total']}")
+    print(f"  - Clicker giảng viên: {cov['clicker_anchor_total']} | Xuyên slide: {cov['cross_slide_total']}")
+    print(f"  - Mục tiêu 4 bậc Bloom: {cov['aku_bloom_targets']}")
     print(f"  - Điểm mờ cần xác nhận (uncertainty_flags): {cov['uncertainty_count']}")
     return 0
 
@@ -223,6 +243,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     print(f"Kiểm định: {rep.tsv_path} | Loại: {rep.card_type.upper()} | Số thẻ: {rep.total_rows}")
     if rep.answer_distribution:
         print(f"Phân bố đáp án MCQ: {rep.answer_distribution}")
+    if rep.bloom_distribution:
+        print(f"Phân bố bậc nhận thức Bloom: {rep.bloom_distribution}")
     if rep.warnings:
         print(f"Cảnh báo ({len(rep.warnings)}):")
         for w in rep.warnings:
@@ -268,6 +290,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--module", default="UMP", help="Mã học phần để đặt tên tệp đầu ra (VD: tuyengiap)")
     p_prep.add_argument("--deck", default=None, help="Tên deck Anki để sinh tiền tố ID (VD: 'Y3::Nội tiết::thuốc tuyến giáp')")
     p_prep.add_argument("--type", choices=["mcq", "cloze", "both"], default="both")
+    p_prep.add_argument(
+        "--difficulty",
+        choices=["all", "foundation", "clinical", "high_order"],
+        default="all",
+        help="Chế độ bậc nhận thức Bloom: all (đủ 4 bậc Phủ kép), foundation (Nhớ + Hiểu), clinical (Hiểu + Vận dụng + Vận dụng cao), high_order (chuyên Vận dụng + Vận dụng cao).",
+    )
     p_prep.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
     p_prep.add_argument(
         "--no-external-notes",
@@ -284,6 +312,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--module", default="UMP", help="Mã học phần để đặt tên tệp đầu ra (VD: tuyengiap)")
     p_gen.add_argument("--deck", default=None, help="Tên deck Anki để đặt tên deck .apkg và sinh ID thẻ (VD: 'Y3::Nội tiết::thuốc tuyến giáp')")
     p_gen.add_argument("--type", choices=["mcq", "cloze", "both"], required=True)
+    p_gen.add_argument(
+        "--difficulty",
+        choices=["all", "foundation", "clinical", "high_order"],
+        default="all",
+        help="Chế độ bậc nhận thức Bloom: all (đủ 4 bậc Phủ kép), foundation (Nhớ + Hiểu), clinical (Hiểu + Vận dụng + Vận dụng cao), high_order (chuyên Vận dụng + Vận dụng cao).",
+    )
     p_gen.add_argument("--output", default="workspace/output", help="Thư mục đầu ra")
     p_gen.add_argument("--model", default=None, help="Tên model Gemini (mặc định đọc từ GEMINI_MODEL)")
     p_gen.add_argument(

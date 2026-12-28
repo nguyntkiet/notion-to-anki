@@ -3,12 +3,14 @@
 ## 1. Nguyên tắc Đóng Nguồn tuyệt đối cho Câu hỏi & Đáp án
 1. **Không thêm – không bớt – không suy diễn ngoài bài:** Toàn bộ dữ kiện cốt lõi dùng để đặt câu hỏi (`Question` / `Cau hoi`) và toàn bộ nội dung đáp án đúng (`Correct_answer` + phương án đúng / `Dap an`) phải xuất phát **100% từ văn bản và hình ảnh** trong tệp Markdown Notion do người dùng cung cấp.
 2. **Bảo toàn 100% đơn vị kiến thức (Zero-Omission):** Trước khi sinh thẻ, phải liệt kê đầy đủ các Đơn vị Kiến thức Nguyên tử (Atomic Knowledge Units – AKU) từ cả văn bản, bảng biểu, callout và nội dung trích xuất từ hình ảnh. Mọi AKU phải được phủ bởi ít nhất 1 thẻ Anki.
-3. **Tình huống lâm sàng có kiểm soát (Controlled Clinical Framing):** Khi xây dựng câu hỏi tình huống kiểu UMP cho thẻ `MCQ - KIET`, chỉ được dùng các triệu chứng/dấu hiệu/CLS có trong bài soạn để dẫn về đúng đáp án trong bài. Tuyệt đối không tự bịa thêm triệu chứng đặc hiệu ngoài bài làm sai lệch chẩn đoán hoặc thay đổi trọng tâm kiến thức.
+3. **Tình huống lâm sàng có kiểm soát (Controlled Clinical Framing):**
+   - Cho phép dựng bối cảnh bệnh nhân tự nhiên như đề thi UMP thật ở bậc `[Vận dụng]` và `[Vận dụng cao]`, sử dụng: **(a)** các triệu chứng, dấu hiệu thực thể, nhãn tiếng Anh/tiếng Việt có trên cả văn bản lẫn hình vẽ/sơ đồ trong bài (VD: *Exophthalmos*, *Bradycardia/Tachycardia*, *Myxoedemic face*, *Weight loss*...), và **(b)** thông tin nhân khẩu học – bối cảnh lâm sàng chuẩn mực gắn trực tiếp với chỉ định/chống chỉ định/độc tính nêu trong bài (tuổi, giới, tam cá nguyệt thai kỳ, đang cho con bú, chuẩn bị phẫu thuật, bệnh nền gan/tim mạch).
+   - **Ranh giới cứng:** Mọi dữ kiện quyết định đáp án đúng và bản chất lời giải phải xuất phát **100% từ tài liệu nguồn**; tuyệt đối không đưa vào các xét nghiệm/triệu chứng ngoại lai buộc người học phải dùng kiến thức ngoài bài mới chọn được đáp án.
 
 ## 2. Thứ tự ưu tiên xây dựng phương án nhiễu (MCQ Distractors)
-- **Ưu tiên 1 (Internal Distractors):** Lấy từ các thực thể, thuốc, cơ chế, mốc giải phẫu cùng nhóm có mặt ngay trong tệp Notion.
-- **Ưu tiên 2 (Controlled Perturbation):** Đảo chiều tăng ↔ giảm, hoán đổi cặp khái niệm liền kề trong bài, hoặc thay đổi mốc thời gian/vị trí sát cạnh.
-- **Ưu tiên 3 (Standard Medical Fallback):** Chỉ áp dụng khi một mục bài quá ngắn không đủ 3 phương án nhiễu nội bộ; dùng khái niệm y khoa chuẩn cùng phạm trù làm phương án sai rõ ràng và giải thích tường minh lý do loại trừ.
+- **Ưu tiên 1 (UMP Matrix & Half-Truth Traps):** Tổ hợp ma trận 2×2 (`[Lựa chọn A/B] × [Lý giải X/Y]`) hoặc bẫy *"đúng một nửa – sai một nửa"* đối xứng được lắp ghép trực tiếp từ các thuộc tính có mặt trong bài học.
+- **Ưu tiên 2 (Internal Distractors & Controlled Perturbation):** Lấy từ các thuốc, thực thể, cơ chế, bước sơ đồ cùng nhóm trong bài; hoặc đảo chiều tăng ↔ giảm, ngắn ↔ dài, hoán đổi cặp khái niệm dễ nhầm (VD: T3 ↔ T4, PTU ↔ Methimazole, tia $\beta$ ↔ tia $\gamma$).
+- **Ưu tiên 3 (Plausible Misconception & Standard Medical Fallback):** Dùng ngộ nhận thường thức hợp lý (VD: *"an toàn vì nguồn gốc tự nhiên"*, *"ngắn hạn vì gây ung thư"*) hoặc khái niệm y khoa chuẩn cùng phạm trù làm phương án sai rõ ràng khi mục bài quá ngắn, đồng thời giải thích tường minh lý do loại trừ.
 
 ## 3. Cách ly Kiến thức Bổ sung từ Nguồn Chính thống (External Knowledge Quarantine)
 1. **Chỉ bổ sung khi thực sự có giá trị học thuật:** Dùng để giải thích cơ chế sâu giúp hiểu bản chất, kết nối lâm sàng rõ ràng hơn, hoặc cảnh báo sai khác so với y văn chính thống.

@@ -11,6 +11,7 @@ from PIL import Image
 from schemas.models import (
     AkuDecompositionResult,
     ClozeBatchResult,
+    DifficultyMode,
     McqBatchResult,
     SlideIRBatchResult,
     build_card_id_prefix,
@@ -53,11 +54,95 @@ def load_rule_bundle() -> dict[str, str]:
 NO_EXTERNAL_NOTES_DIRECTIVE = (
     "## CHẾ ĐỘ ĐÓNG NGUỒN TUYỆT ĐỐI (`--no-external-notes`)\n"
     "- Người dùng đã TẮT chế độ bổ sung kiến thức ngoài.\n"
-    "- TUYỆT ĐỐI KHÔNG thêm bất kỳ kiến thức ngoài bài soạn Notion nào.\n"
+    "- TUYỆT ĐỐI KHÔNG thêm bất kỳ kiến thức ngoài bài soạn Notion/Slide nào.\n"
     "- Với `Cloze card - KIET`: trường `note` BẮT BUỘC để chuỗi rỗng `\"\"`.\n"
     "- Với `MCQ - KIET`: trường `explanation` KHÔNG được chứa `<hr>` hay khối `[Bổ sung chính thống ...]`.\n"
-    "- Trường `Source` / `source` chỉ ghi đường dẫn mục bài Notion (`TenFile.md > Heading`), không nối thêm nguồn ngoài."
+    "- Trường `Source` / `source` chỉ ghi đường dẫn mục bài (`TenFile > Heading/Slide`), không nối thêm nguồn ngoài."
 )
+
+DIFFICULTY_DIRECTIVES: dict[str, str] = {
+    "all": (
+        "## CHẾ ĐỘ ĐỘ KHÓ: TOÀN DIỆN 4 BẬC (`--difficulty all` – Phủ kép 2 lớp)\n"
+        "- **Lớp Nền (`[Ghi nhớ]` + `[Thông hiểu]`):** Phủ 100% chi tiết nền tảng, chữ viết tắt, số liệu PK/PD, ngưỡng cắt, nhãn hình và cơ chế nhân–quả 1 bước.\n"
+        "- **Lớp Thi UMP (`[Vận dụng]` + `[Vận dụng cao]`):** Bắt buộc sinh thêm câu hỏi tình huống lâm sàng, Ma trận 2×2, Bẫy nửa đúng–nửa sai, Biến thể Clicker và câu tổng hợp xuyên nhiều slide cho toàn bộ các mục trọng tâm (`P0_special`, `P1_core`, Mục tiêu học tập, Thông điệp quan trọng, Clicker)."
+    ),
+    "foundation": (
+        "## CHẾ ĐỘ ĐỘ KHÓ: NỀN TẢNG (`--difficulty foundation`)\n"
+        "- Tập trung sinh câu hỏi bậc **`[Ghi nhớ]`** và **`[Thông hiểu]`** phủ sạch 100% chi tiết, bảng biểu, sơ đồ và ghi chú viết tay trong bài."
+    ),
+    "clinical": (
+        "## CHẾ ĐỘ ĐỘ KHÓ: LÂM SÀNG CHUẨN ĐỀ UMP (`--difficulty clinical`)\n"
+        "- Tập trung sinh câu hỏi bậc **`[Thông hiểu]`**, **`[Vận dụng]`** và **`[Vận dụng cao]`** theo đúng phong cách đề thi UMP (hạn chế câu hỏi nhớ máy móc đơn lẻ trừ các ngưỡng cắt/thông số cốt lõi)."
+    ),
+    "high_order": (
+        "## CHẾ ĐỘ ĐỘ KHÓ: VẬN DỤNG & VẬN DỤNG CAO (`--difficulty high_order`)\n"
+        "- Tập trung chuyên sâu vào bậc **`[Vận dụng]`** và **`[Vận dụng cao]`**: tình huống lâm sàng, đánh đổi nguy cơ – lợi ích (trade-off), Ma trận 2×2, Bẫy đối xứng nửa đúng–nửa sai, biến thể Clicker và tổng hợp xuyên nhiều slide (vẫn đảm bảo phủ đủ danh sách AKU đầu vào bằng câu hỏi tình huống/cơ chế)."
+    ),
+}
+
+
+def build_global_lesson_map(
+    doc: ParsedNotionDocument,
+    slide_ir: SlideIRBatchResult | None = None,
+    aku_result: AkuDecompositionResult | None = None,
+) -> str:
+    """
+    Tạo Bản đồ Ngữ cảnh Toàn bài (Global Lesson Map) để khi xử lý từng chunk rời rạc,
+    AI vẫn nắm được bức tranh tổng thể, nối được bảng tổng hợp đầu bài với các slide
+    cơ chế, Clicker, Thông điệp quan trọng và slide phụ lục cuối bài.
+    """
+    lines: list[str] = ["## BẢN ĐỒ NGỮ CẢNH TOÀN BÀI (GLOBAL LESSON MAP – LIÊN KẾT XUYÊN MỤC/SLIDE)"]
+    lines.append(f"- **Tài liệu nguồn:** `{doc.source_file}` ({len(doc.sections)} mục/slide)")
+
+    outline_items: list[str] = []
+    anchor_highlights: list[str] = []
+
+    ir_map = {s.slide_number: s for s in slide_ir.slides} if slide_ir else {}
+
+    for idx, sec in enumerate(doc.sections, start=1):
+        s_num = getattr(sec, "slide_number", None)
+        ir_item = ir_map.get(s_num) if s_num is not None else None
+        role = ir_item.slide_role if ir_item else ""
+        if not role:
+            m = re.search(r"role_hint=([a-z_]+)", sec.content)
+            role = m.group(1) if m else "content"
+
+        role_badge = f" [{role.upper()}]" if role and role != "content" else ""
+        outline_items.append(f"  - {sec.heading_title}{role_badge}")
+
+        if role in ("learning_objectives", "take_home_summary", "clicker_question", "supplemental_appendix"):
+            if ir_item and (ir_item.printed_content or ir_item.handwritten_notes):
+                snippet = "; ".join(ir_item.printed_content[:4])
+                hw = "; ".join(n.text for n in ir_item.handwritten_notes[:3])
+                combined = f"{snippet}" + (f" | Ghi chú tay: {hw}" if hw else "")
+                anchor_highlights.append(f"  - **{sec.heading_title}** ({role}): {combined[:320]}")
+            else:
+                raw_preview = re.sub(r"\[SLIDE[^\]]*\]|Text layer:", "", sec.content).strip()
+                raw_preview = re.sub(r"\s+", " ", raw_preview)[:260]
+                if raw_preview:
+                    anchor_highlights.append(f"  - **{sec.heading_title}** ({role}): {raw_preview}")
+
+    lines.append("- **Mục lục toàn bài:**\n" + "\n".join(outline_items[:80]))
+    if anchor_highlights:
+        lines.append(
+            "- **Điểm neo toàn cục (Mục tiêu, Clicker giảng viên, Thông điệp quan trọng, Phụ lục cuối bài):**\n"
+            + "\n".join(anchor_highlights[:25])
+        )
+
+    if aku_result and aku_result.akus:
+        special_akus = [
+            a
+            for a in aku_result.akus
+            if a.salience_tier == "P0_special" or a.is_clicker_anchor or a.cross_slide_refs
+        ]
+        if special_akus:
+            aku_lines = []
+            for a in special_akus[:30]:
+                refs = f" (liên kết slide {a.cross_slide_refs})" if a.cross_slide_refs else ""
+                aku_lines.append(f"  - `{a.aku_id}` [{a.section_breadcrumb}{refs}]: {a.fact_summary[:220]}")
+            lines.append("- **Tóm tắt các AKU trọng tâm / xuyên slide của toàn bài:**\n" + "\n".join(aku_lines))
+
+    return "\n".join(lines)
 
 
 def build_agent_prompt_pack(
@@ -66,11 +151,12 @@ def build_agent_prompt_pack(
     output_dir: str | Path,
     allow_external_notes: bool = True,
     deck_name: str | None = None,
+    difficulty: DifficultyMode = "all",
 ) -> Path:
     """
     Chế độ Hybrid 1 (Không tốn phí API): đóng gói toàn bộ luật UMP, chính sách đóng nguồn,
-    danh mục nguồn chính thống và dữ liệu Notion/Slide đã parse thành 1 tệp Markdown chỉ dẫn sẵn sàng
-    đưa cho AI Agent (Gemini, Copilot, Codex, Cursor...).
+    bản đồ ngữ cảnh toàn bài, chế độ độ khó 4 bậc Bloom và dữ liệu Notion/Slide đã parse
+    thành 1 tệp Markdown chỉ dẫn sẵn sàng đưa cho AI Agent.
     """
     rules = load_rule_bundle()
     out = Path(output_dir)
@@ -97,15 +183,20 @@ def build_agent_prompt_pack(
 
     id_source = deck_name or doc.module_tag
     id_prefix = build_card_id_prefix(id_source)
+    diff_directive = DIFFICULTY_DIRECTIVES.get(difficulty, DIFFICULTY_DIRECTIVES["all"])
+    global_map = build_global_lesson_map(doc)
+
     header_meta = (
         f"# GÓI NGỮ CẢNH BIÊN SOẠN ANKI CHUẨN UMP — MODULE: `{doc.module_tag}`\n\n"
         f"- **Loại nguồn:** `{getattr(doc, 'source_kind', 'notion')}` (`{doc.source_file}`)\n"
         f"- **Định dạng thẻ bắt buộc:** `{card_type}` (tôn trọng cứng, không tự ý đổi loại thẻ theo mức độ tư duy)\n"
+        f"- **Chế độ bậc nhận thức:** `{difficulty}`\n"
         f"- **Tiền tố `id` thẻ:** `{id_prefix}_001`, `{id_prefix}_002`, ..."
     )
 
     blocks = [
         header_meta,
+        diff_directive,
         rules["ump_exam_logic"],
         rules["closed_world_policy"],
     ]
@@ -127,6 +218,7 @@ def build_agent_prompt_pack(
         [
             rules["decompose_aku"],
             *card_prompt_blocks,
+            global_map,
             "## NỘI DUNG NGUỒN ĐÃ TIỀN XỬ LÝ (NGUỒN ĐÓNG)\n\n"
             + "\n\n---\n\n".join(sections_md),
         ]
@@ -302,7 +394,7 @@ class GeminiAnkiGenerator:
         return contents
 
     def extract_slide_ir(self, doc: ParsedNotionDocument) -> SlideIRBatchResult:
-        """Lớp 2 (Slide PDF): trích xuất Weighted Slide IR gồm chữ in, ghi chú tay, tín hiệu nhấn mạnh và uncertainty_flags."""
+        """Lớp 2 (Slide PDF): trích xuất Weighted Slide IR gồm vai trò slide, chữ in, ghi chú tay, tín hiệu nhấn mạnh và uncertainty_flags."""
         from google.genai import types  # type: ignore
 
         chunks = _chunk_sections(
@@ -310,6 +402,7 @@ class GeminiAnkiGenerator:
             max_chars=self.max_chars_per_chunk,
             max_images=min(self.max_images_per_chunk, 5),
         )
+        global_map = build_global_lesson_map(doc)
         all_slides = []
 
         for chunk_idx, sec_chunk in enumerate(chunks, start=1):
@@ -318,6 +411,7 @@ class GeminiAnkiGenerator:
                 [
                     self.rules["slide_notes_logic"],
                     self.rules["extract_slide_notes"],
+                    global_map,
                     f"Module Tag: {doc.module_tag} (Phần {chunk_idx}/{len(chunks)})",
                     "Dữ liệu slide đã tách text layer + ảnh render:\n"
                     + json.dumps(payload, ensure_ascii=False, indent=2),
@@ -352,6 +446,7 @@ class GeminiAnkiGenerator:
             max_images=self.max_images_per_chunk,
         )
         ir_by_slide = {s.slide_number: s for s in slide_ir.slides} if slide_ir else {}
+        global_map = build_global_lesson_map(doc, slide_ir=slide_ir)
         all_akus = []
         aku_seq = 1
 
@@ -364,6 +459,7 @@ class GeminiAnkiGenerator:
             if is_slide and self.rules["slide_notes_logic"]:
                 parts.append(self.rules["slide_notes_logic"])
             parts.append(self.rules["decompose_aku"])
+            parts.append(global_map)
             parts.append(f"Module Tag: {doc.module_tag} (Phần {chunk_idx}/{len(chunks)})")
 
             if ir_by_slide:
@@ -374,7 +470,7 @@ class GeminiAnkiGenerator:
                 ]
                 if chunk_slides:
                     parts.append(
-                        "Weighted Slide IR (ưu tiên các ghi chú viết tay, highlight, khoanh tròn thành P0_special):\n"
+                        "Weighted Slide IR (ưu tiên các ghi chú viết tay, highlight, khoanh tròn, Clicker, Thông điệp quan trọng thành P0_special):\n"
                         + json.dumps(chunk_slides, ensure_ascii=False, indent=2)
                     )
 
@@ -395,6 +491,8 @@ class GeminiAnkiGenerator:
             chunk_res = AkuDecompositionResult.model_validate_json(resp.text)
             for aku in chunk_res.akus:
                 aku.aku_id = f"AKU_{aku_seq:03d}"
+                if not aku.target_bloom_levels:
+                    aku.target_bloom_levels = [aku.bloom_level]
                 aku_seq += 1
                 all_akus.append(aku)
 
@@ -411,13 +509,22 @@ class GeminiAnkiGenerator:
         card_kind: Literal["mcq", "cloze"],
         allow_external_notes: bool = True,
         deck_name: str | None = None,
+        difficulty: DifficultyMode = "all",
+        slide_ir: SlideIRBatchResult | None = None,
     ):
         from google.genai import types  # type: ignore
 
         schema_cls = McqBatchResult if card_kind == "mcq" else ClozeBatchResult
         prompt_rule = self.rules["generate_mcq"] if card_kind == "mcq" else self.rules["generate_cloze"]
         source_block = self.rules["verified_sources"] if allow_external_notes else NO_EXTERNAL_NOTES_DIRECTIVE
+        diff_directive = DIFFICULTY_DIRECTIVES.get(difficulty, DIFFICULTY_DIRECTIVES["all"])
         is_slide = getattr(doc, "source_kind", "notion") == "slide_pdf"
+        global_map = build_global_lesson_map(doc, slide_ir=slide_ir, aku_result=aku_result)
+        sec_by_slide = {
+            getattr(s, "slide_number", None): s
+            for s in doc.sections
+            if getattr(s, "slide_number", None) is not None
+        }
 
         chunks = _chunk_sections(
             doc.sections,
@@ -442,7 +549,20 @@ class GeminiAnkiGenerator:
                 akus=akus_subset,
             )
             payload = self._serialize_sections(doc, sec_chunk)
+
+            # Bổ sung nội dung văn bản của các slide liên kết chéo (cross_slide_refs) nằm ngoài chunk hiện tại
+            chunk_slide_nums = {getattr(s, "slide_number", None) for s in sec_chunk}
+            cross_ref_texts: list[str] = []
+            seen_cross: set[int] = set()
+            for a in akus_subset:
+                for ref_num in getattr(a, "cross_slide_refs", []) or []:
+                    if ref_num not in chunk_slide_nums and ref_num in sec_by_slide and ref_num not in seen_cross:
+                        seen_cross.add(ref_num)
+                        ref_sec = sec_by_slide[ref_num]
+                        cross_ref_texts.append(f"- `{ref_sec.breadcrumb}`:\n{ref_sec.content}")
+
             parts = [
+                diff_directive,
                 self.rules["ump_exam_logic"],
                 self.rules["closed_world_policy"],
             ]
@@ -452,9 +572,15 @@ class GeminiAnkiGenerator:
                 [
                     source_block,
                     prompt_rule,
+                    global_map,
                     f"Module Tag: {doc.module_tag}",
                 ]
             )
+            if cross_ref_texts:
+                parts.append(
+                    "Ngữ cảnh bổ trợ từ các Slide liên kết chéo (`cross_slide_refs`) để dựng câu hỏi tổng hợp:\n"
+                    + "\n\n".join(cross_ref_texts)
+                )
             if extra_note:
                 parts.append(extra_note)
             parts.extend(
@@ -520,6 +646,8 @@ class GeminiAnkiGenerator:
         aku_result: AkuDecompositionResult,
         allow_external_notes: bool = True,
         deck_name: str | None = None,
+        difficulty: DifficultyMode = "all",
+        slide_ir: SlideIRBatchResult | None = None,
     ) -> McqBatchResult:
         return self._generate_cards_chunked(
             doc,
@@ -527,6 +655,8 @@ class GeminiAnkiGenerator:
             card_kind="mcq",
             allow_external_notes=allow_external_notes,
             deck_name=deck_name,
+            difficulty=difficulty,
+            slide_ir=slide_ir,
         )
 
     def generate_cloze_cards(
@@ -535,6 +665,8 @@ class GeminiAnkiGenerator:
         aku_result: AkuDecompositionResult,
         allow_external_notes: bool = True,
         deck_name: str | None = None,
+        difficulty: DifficultyMode = "all",
+        slide_ir: SlideIRBatchResult | None = None,
     ) -> ClozeBatchResult:
         return self._generate_cards_chunked(
             doc,
@@ -542,4 +674,6 @@ class GeminiAnkiGenerator:
             card_kind="cloze",
             allow_external_notes=allow_external_notes,
             deck_name=deck_name,
+            difficulty=difficulty,
+            slide_ir=slide_ir,
         )

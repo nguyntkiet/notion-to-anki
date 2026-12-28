@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Literal
 
 from schemas.models import (
+    BLOOM_BADGE_TO_LEVEL,
     CLOZE_COLUMNS,
     CLOZE_NOTETYPE,
     CLOZE_SYNTAX_RE,
     MCQ_COLUMNS,
     MCQ_NOTETYPE,
     OPTION_PREFIX_RE,
+    BloomLevel,
 )
 
 IMG_SRC_RE = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\']', re.IGNORECASE)
@@ -22,6 +24,21 @@ EXTERNAL_CLOZE_MARKER = "[Nguồn:"
 CLOZE_NUM_RE = re.compile(r"\{\{c([1-9]\d*)::")
 NESTED_CLOZE_RE = re.compile(r"\{\{c[1-9]\d*::[^}]*\{\{c[1-9]\d*::")
 HTML_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+BLOOM_BADGE_RE = re.compile(
+    r"\[\s*(Ghi nhớ|Nhớ|Remember|Thông hiểu|Hiểu|Understand|Vận dụng cao|Phân tích|Analyze|Vận dụng|Apply)\s*\]",
+    re.IGNORECASE,
+)
+
+
+def extract_bloom_level_from_text(text: str) -> BloomLevel | None:
+    """Trích xuất bậc nhận thức Bloom từ nhãn `[Ghi nhớ]`, `[Thông hiểu]`, `[Vận dụng]`, `[Vận dụng cao]`."""
+    if not text:
+        return None
+    m = BLOOM_BADGE_RE.search(text[:160])
+    if not m:
+        return None
+    key = re.sub(r"\s+", " ", m.group(1).strip().lower())
+    return BLOOM_BADGE_TO_LEVEL.get(key)
 
 LAZY_OPTION_PATTERNS = [
     re.compile(r"^tat ca (?:cac )?(?:y|cau|phuong an|dap an)(?: tren)?(?: deu)? (?:dung|sai)$"),
@@ -166,6 +183,7 @@ class ValidationReport:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     answer_distribution: dict[str, int] = field(default_factory=dict)
+    bloom_distribution: dict[str, int] = field(default_factory=dict)
 
     @property
     def is_valid(self) -> bool:
@@ -186,6 +204,7 @@ def validate_tsv_file(
     - Kiểm tra trùng lặp id, trùng lặp câu hỏi, trường `my note` rỗng
     - Kiểm tra cú pháp Cloze {{c1::...}}, thứ tự c1..cN và lỗi lồng cloze
     - Kiểm tra MCQ: đáp án A-E, cấm tiền tố A./B., cấm phương án lười biếng, kiểm tra từ phủ định <b>KHÔNG</b>/<b>SAI</b>/<b>NGOẠI TRỪ</b>, cân bằng độ dài và phân bố đáp án
+    - Thống kê phân bố 4 bậc nhận thức Bloom (`remember`, `understand`, `apply`, `analyze`)
     - Kiểm tra khoang cách ly kiến thức ngoài & danh mục nguồn chính thống (Whitelist)
     - Kiểm tra tham chiếu ảnh <img src="..."> tồn tại trong media_dir (mức ERR nếu strict=True)
     """
@@ -292,6 +311,10 @@ def validate_tsv_file(
             if not row["Source"].strip():
                 report.errors.append(f"Dòng {line_no} ({card_id}): thiếu `Source`.")
 
+            bloom = extract_bloom_level_from_text(row["Giai thich"])
+            if bloom:
+                report.bloom_distribution[bloom] = report.bloom_distribution.get(bloom, 0) + 1
+
             src_val = row["Source"].strip()
             note_val = row["note"].strip()
             _, ext_part = _split_source_and_external(src_val)
@@ -387,6 +410,10 @@ def validate_tsv_file(
 
             src_val = row["source"].strip()
             exp_val = row["explanation"]
+            bloom = extract_bloom_level_from_text(exp_val)
+            if bloom:
+                report.bloom_distribution[bloom] = report.bloom_distribution.get(bloom, 0) + 1
+
             _, ext_part = _split_source_and_external(src_val)
             has_ext_src = ext_part is not None
             has_ext_block = EXTERNAL_MCQ_MARKER in exp_val
@@ -450,7 +477,7 @@ def check_aku_coverage(
     covered_ids: list[str],
     slide_ir_path: str | Path | None = None,
 ) -> dict:
-    """Đối chiếu tỷ lệ phủ Đơn vị Kiến thức Nguyên tử (Zero-Omission + P0_special + Ghi chú tay)."""
+    """Đối chiếu tỷ lệ phủ Đơn vị Kiến thức Nguyên tử (Zero-Omission + P0_special + Ghi chú tay + Bloom + Clicker)."""
     data = json.loads(Path(aku_json_path).read_text(encoding="utf-8"))
     akus = data.get("akus", [])
     all_ids = [item["aku_id"] for item in akus]
@@ -468,6 +495,16 @@ def check_aku_coverage(
         if item.get("origin") in ("handwritten", "combined")
     ]
     hw_missing = [aid for aid in hw_ids if aid not in covered_set]
+
+    clicker_ids = [item["aku_id"] for item in akus if item.get("is_clicker_anchor")]
+    cross_slide_ids = [item["aku_id"] for item in akus if item.get("cross_slide_refs")]
+
+    bloom_counts: dict[str, int] = {"remember": 0, "understand": 0, "apply": 0, "analyze": 0}
+    for item in akus:
+        targets = item.get("target_bloom_levels") or [item.get("bloom_level") or "remember"]
+        for lv in targets:
+            if lv in bloom_counts:
+                bloom_counts[lv] += 1
 
     uncertainty_flags: list[dict] = []
     for item in akus:
@@ -497,6 +534,9 @@ def check_aku_coverage(
         "handwritten_total": len(hw_ids),
         "handwritten_covered": len(hw_ids) - len(hw_missing),
         "handwritten_missing_ids": hw_missing,
+        "clicker_anchor_total": len(clicker_ids),
+        "cross_slide_total": len(cross_slide_ids),
+        "aku_bloom_targets": bloom_counts,
         "uncertainty_count": len(uncertainty_flags),
         "uncertainty_flags": uncertainty_flags,
     }
@@ -508,8 +548,8 @@ def build_aku_checkpoint_report(
     slide_ir_path: str | Path | None = None,
 ) -> Path:
     """
-    Tạo báo cáo Checkpoint duyệt nhanh các mục mờ (`uncertainty_flags`) và chi tiết đặc biệt (`P0_special`)
-    để người học rà soát trước khi sinh hàng loạt thẻ Anki.
+    Tạo báo cáo Checkpoint duyệt nhanh các mục mờ (`uncertainty_flags`), phân bố 4 bậc nhận thức Bloom,
+    câu Clicker gốc và chi tiết đặc biệt (`P0_special`) trước khi sinh hàng loạt thẻ Anki.
     """
     aku_data = json.loads(Path(aku_json_path).read_text(encoding="utf-8"))
     akus = aku_data.get("akus", [])
@@ -524,16 +564,31 @@ def build_aku_checkpoint_report(
 
     p0_akus = [a for a in akus if a.get("salience_tier") == "P0_special"]
     hw_akus = [a for a in akus if a.get("origin") in ("handwritten", "combined")]
+    clicker_akus = [a for a in akus if a.get("is_clicker_anchor")]
+    cross_akus = [a for a in akus if a.get("cross_slide_refs")]
     aku_uncertainties = [a for a in akus if a.get("uncertainty_note")]
+
+    bloom_counts: dict[str, int] = {"remember": 0, "understand": 0, "apply": 0, "analyze": 0}
+    for a in akus:
+        for lv in a.get("target_bloom_levels") or [a.get("bloom_level") or "remember"]:
+            if lv in bloom_counts:
+                bloom_counts[lv] += 1
 
     lines = [
         f"# CHECKPOINT RÀ SOÁT TRƯỚC KHI SINH THẺ — MODULE `{module_tag}`",
         "",
-        "## 1. Thống kê tổng quan",
+        "## 1. Thống kê tổng quan & Thang nhận thức Bloom",
         f"- **Tổng số AKU:** {len(akus)}",
         f"- **Chi tiết đặc biệt (`P0_special`):** {len(p0_akus)}",
         f"- **AKU có nguồn từ ghi chú viết tay (`handwritten` / `combined`):** {len(hw_akus)}",
+        f"- **Câu Clicker của giảng viên (`is_clicker_anchor`):** {len(clicker_akus)}",
+        f"- **AKU tổng hợp xuyên nhiều slide (`cross_slide_refs`):** {len(cross_akus)}",
         f"- **Điểm cần xác nhận (`uncertainty_flags`):** {len(ir_flags) + len(aku_uncertainties)}",
+        "- **Mục tiêu phủ 4 bậc Bloom:** "
+        f"Ghi nhớ=`{bloom_counts['remember']}`, "
+        f"Thông hiểu=`{bloom_counts['understand']}`, "
+        f"Vận dụng=`{bloom_counts['apply']}`, "
+        f"Vận dụng cao=`{bloom_counts['analyze']}`",
         "",
         "## 2. Danh sách điểm mờ / cần xác nhận (`uncertainty_flags`)",
     ]
@@ -551,15 +606,18 @@ def build_aku_checkpoint_report(
                 f"- **{a['aku_id']}** (Slide {a.get('slide_number', '?')}): {a.get('uncertainty_note', '')}"
             )
 
-    lines.extend(["", "## 3. Chi tiết đặc biệt (`P0_special`) cần bao phủ kỹ"])
+    lines.extend(["", "## 3. Chi tiết đặc biệt (`P0_special` & `Clicker`) cần bao phủ kỹ"])
     if not p0_akus:
         lines.append("- Chưa có AKU nào được gắn nhãn `P0_special`.")
     else:
         for a in p0_akus:
             tags = ", ".join(a.get("detail_tags") or [])
+            blooms = ", ".join(a.get("target_bloom_levels") or [a.get("bloom_level") or "remember"])
+            cross = f" | cross={a['cross_slide_refs']}" if a.get("cross_slide_refs") else ""
+            clicker = " | CLICKER" if a.get("is_clicker_anchor") else ""
             slide_lbl = f"Slide {a['slide_number']}" if a.get("slide_number") else a.get("section_breadcrumb", "")
             lines.append(
-                f"- **{a['aku_id']}** [{slide_lbl} | origin=`{a.get('origin') or 'text'}` | tags=`{tags}`]: "
+                f"- **{a['aku_id']}** [{slide_lbl}{cross}{clicker} | bloom=`{blooms}` | origin=`{a.get('origin') or 'text'}` | tags=`{tags}`]: "
                 f"{a.get('fact_summary', '')}"
             )
 
@@ -571,7 +629,7 @@ def build_aku_checkpoint_report(
             + Path(aku_json_path).name
             + "`.",
             "- Sau khi xác nhận xong, chạy lại lệnh sinh thẻ từ tệp AKU đã duyệt:",
-            f"  ```bash\n  ump-anki generate <duong_dan_nguon> --module {module_tag} --type mcq --from-akus {aku_json_path}\n  ```",
+            f"  ```bash\n  ump-anki generate <duong_dan_nguon> --module {module_tag} --type mcq --difficulty all --from-akus {aku_json_path}\n  ```",
         ]
     )
 

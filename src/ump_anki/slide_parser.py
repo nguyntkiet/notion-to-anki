@@ -21,6 +21,34 @@ def _normalize_slide_image_name(module_tag: str, page_num: int, source_pdf_name:
     return f"ump_{mod_slug}_s{page_num:02d}_{pdf_slug}_{short_hash}.png"
 
 
+def _detect_slide_role_hint(idx: int, total_pages: int, title: str, text: str) -> str:
+    import unicodedata
+
+    combined = unicodedata.normalize("NFC", f"{title}\n{text}").lower()
+    ascii_slug = slugify_ascii(combined, max_len=240)
+    if "clicker" in combined or "câu hỏi lượng giá" in combined or "cau_hoi_luong_gia" in ascii_slug:
+        return "clicker_question"
+    if (
+        "mục tiêu học tập" in combined
+        or "muc_tieu_hoc_tap" in ascii_slug
+        or "learning objective" in combined
+    ):
+        return "learning_objectives"
+    if (
+        "thông điệp quan trọng" in combined
+        or "thong_diep_quan_trong" in ascii_slug
+        or "take-home" in combined
+        or "kết luận chung" in combined
+    ):
+        return "take_home_summary"
+    non_num_chars = len("".join(ch for ch in text if not ch.isdigit() and not ch.isspace()))
+    if non_num_chars == 0 and total_pages >= 10 and idx > int(total_pages * 0.85):
+        return "supplemental_appendix"
+    if non_num_chars <= 40:
+        return "visual_diagram_only"
+    return "content"
+
+
 def parse_slide_pdf(
     pdf_path: str | Path,
     module_tag: str = "UMP",
@@ -29,6 +57,7 @@ def parse_slide_pdf(
     """
     Lớp 1 (Slide + Ghi chú viết tay):
     - Trích xuất text layer và PDF annotations (nếu có) trên từng trang.
+    - Nhận diện gợi ý vai trò slide đặc thù UMP (Mục tiêu, Clicker, Thông điệp quan trọng, Sơ đồ hình, Phụ lục).
     - Render từng trang PDF thành ảnh PNG để đọc toàn bộ ghi chú viết tay, highlight,
       khoanh tròn và sơ đồ (kể cả khi đã bị flatten từ GoodNotes/Notability).
     Trả về `ParsedNotionDocument` tương thích hoàn toàn với quy trình prepare/generate.
@@ -53,6 +82,7 @@ def parse_slide_pdf(
 
     doc = pymupdf.open(str(src))
     try:
+        total_pages = len(doc)
         for idx, page in enumerate(doc, start=1):
             raw_text = (page.get_text("text") or "").strip()
             converted_text = convert_notion_latex_to_anki_mathjax(raw_text) if raw_text else ""
@@ -74,6 +104,7 @@ def parse_slide_pdf(
                     first_line = stripped[:80]
                     break
             slide_title = first_line or f"Slide {idx:02d}"
+            role_hint = _detect_slide_role_hint(idx, total_pages, slide_title, converted_text)
             breadcrumb = f"{clean_pdf_name} > Slide {idx:02d}: {slide_title}"
 
             norm_name = _normalize_slide_image_name(module_tag, idx, clean_pdf_name)
@@ -93,7 +124,7 @@ def parse_slide_pdf(
             )
             all_images.append(parsed_img)
 
-            body_parts = [f"[SLIDE {idx:02d} | tag={img_tag}]"]
+            body_parts = [f"[SLIDE {idx:02d} | role_hint={role_hint} | tag={img_tag}]"]
             if converted_text:
                 body_parts.append("Text layer:\n" + converted_text)
             else:

@@ -11,7 +11,14 @@ import zipfile
 from pathlib import Path
 from typing import Sequence
 
-from schemas.models import CLOZE_COLUMNS, CLOZE_NOTETYPE, MCQ_COLUMNS, MCQ_NOTETYPE
+from schemas.models import (
+    BLOOM_LEVEL_TO_ANKI_TAG,
+    CLOZE_COLUMNS,
+    CLOZE_NOTETYPE,
+    MCQ_COLUMNS,
+    MCQ_NOTETYPE,
+)
+from .qa_validator import extract_bloom_level_from_text
 
 # ID khớp chính xác với Note Type trên Anki của người dùng (trích xuất vào rules/anki_models.json)
 MCQ_MODEL_ID = 1777049034393
@@ -474,9 +481,16 @@ def export_apkg_from_tsv(
                 sfld = _strip_html(fields[0])
                 csum = _field_checksum(fields[0])
 
+                # Tự động gắn Anki tag theo bậc nhận thức Bloom (VD: ' bloom::4_van_dung_cao ') để lọc ôn thi nhanh
+                exp_text = fields[6] if model_id == CLOZE_MODEL_ID and len(fields) > 6 else (
+                    fields[8] if len(fields) > 8 else ""
+                )
+                bloom_lv = extract_bloom_level_from_text(exp_text)
+                anki_tags_str = f" {BLOOM_LEVEL_TO_ANKI_TAG[bloom_lv]} " if bloom_lv else ""
+
                 cur.execute(
-                    "INSERT INTO notes VALUES (?, ?, ?, ?, -1, '', ?, ?, ?, 0, '')",
-                    (nid, guid, model_id, now_sec, flds_joined, sfld, csum),
+                    "INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')",
+                    (nid, guid, model_id, now_sec, anki_tags_str, flds_joined, sfld, csum),
                 )
 
                 if model_id == CLOZE_MODEL_ID:
