@@ -18,6 +18,7 @@ def export_media_bundle(doc: ParsedNotionDocument, output_dir: str | Path) -> di
 
     copied: list[dict] = []
     missing: list[dict] = []
+    external_urls: list[dict] = []
 
     for img in doc.all_images:
         record = {
@@ -26,7 +27,9 @@ def export_media_bundle(doc: ParsedNotionDocument, output_dir: str | Path) -> di
             "decoded_ref": img.decoded_ref,
             "section_breadcrumb": img.section_breadcrumb,
         }
-        if img.source_path and Path(img.source_path).exists():
+        if getattr(img, "is_external", False):
+            external_urls.append(record)
+        elif img.source_path and Path(img.source_path).exists():
             dst = media_dir / img.normalized_name
             shutil.copy2(img.source_path, dst)
             record["exported_path"] = str(dst)
@@ -36,11 +39,13 @@ def export_media_bundle(doc: ParsedNotionDocument, output_dir: str | Path) -> di
 
     manifest = {
         "media_dir": str(media_dir),
-        "total_referenced": len(doc.all_images),
+        "total_referenced": len(doc.all_images) - len(external_urls),
         "copied_count": len(copied),
         "missing_count": len(missing),
+        "external_count": len(external_urls),
         "copied": copied,
         "missing": missing,
+        "external_urls": external_urls,
     }
     (out / "media_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"

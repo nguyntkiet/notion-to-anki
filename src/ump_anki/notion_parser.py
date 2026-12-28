@@ -37,6 +37,7 @@ class ParsedImage:
     normalized_name: str
     anki_img_tag: str
     section_breadcrumb: str
+    is_external: bool = False
 
 
 @dataclass
@@ -46,6 +47,7 @@ class ParsedSection:
     heading_title: str
     content: str
     images: list[ParsedImage] = field(default_factory=list)
+    slide_number: int | None = None
 
 
 @dataclass
@@ -55,6 +57,7 @@ class ParsedNotionDocument:
     sections: list[ParsedSection]
     all_images: list[ParsedImage]
     temp_extract_dir: str | None = None
+    source_kind: str = "notion"
 
     def to_serializable_dict(self) -> dict:
         data = asdict(self)
@@ -81,7 +84,7 @@ def clean_notion_filename(filename: str) -> str:
 def convert_notion_latex_to_anki_mathjax(text: str) -> str:
     """
     Chuyển đổi công thức LaTeX trong Notion ($...$ và $$...$$) sang cú pháp MathJax chuẩn Anki
-    (\\(...\\) và \\[...\\]) mà không ảnh hưởng tới khối code fence hoặc ký hiệu tiền tệ ($50).
+    (\\(...\\) và \\[...\\]) mà không ảnh hưởng tới khối code fence hoặc ký hiệu tiền tệ ($50, $50-$100).
     """
     lines = text.splitlines()
     out_lines: list[str] = []
@@ -111,10 +114,15 @@ def convert_notion_latex_to_anki_mathjax(text: str) -> str:
             flags=re.DOTALL,
         )
 
-        # Chuyển inline math $...$ -> \(...\)
+        # Chuyển inline math $...$ -> \(...\), giữ nguyên giá/khoảng tiền tệ ($50, $50-$100, $50 đến $100)
         def _replace_inline(m: re.Match) -> str:
             inner = m.group(1)
-            if re.match(r"^\d[\d,\.]*\s+\S", inner):
+            is_currency_range = bool(re.match(r"^\d[\d,\.]*\s*[-–—]?$", inner))
+            is_currency_prose = bool(
+                re.match(r"^\d[\d,\.]*\s+\S", inner)
+                and not any(c in inner for c in r"\^_={}<>+-*/")
+            )
+            if is_currency_range or is_currency_prose:
                 return m.group(0)
             return r"\(" + inner + r"\)"
 
@@ -152,21 +160,21 @@ def _normalize_image_name(
     return f"ump_{mod_slug}_{index:02d}_{stem_slug}_{short_hash}{ext}"
 
 
-def _resolve_image_path(md_dir: Path, root_dir: Path, raw_ref: str) -> tuple[str, Path | None]:
+def _resolve_image_path(md_dir: Path, root_dir: Path, raw_ref: str) -> tuple[str, Path | None, bool]:
     decoded = unquote(raw_ref).strip()
     if decoded.startswith(("http://", "https://", "data:")):
-        return decoded, None
+        return decoded, None, True
 
     candidate = (md_dir / decoded).resolve()
     if candidate.exists() and candidate.is_file():
-        return decoded, candidate
+        return decoded, candidate, False
 
-    target_name = Path(decoded).name
+    target_name_nfc = unicodedata.normalize("NFC", Path(decoded).name)
     for found in root_dir.rglob("*"):
-        if found.is_file() and found.name == target_name:
-            return decoded, found.resolve()
+        if found.is_file() and unicodedata.normalize("NFC", found.name) == target_name_nfc:
+            return decoded, found.resolve(), False
 
-    return decoded, None
+    return decoded, None, False
 
 
 def _collect_image_files(root: Path) -> list[Path]:
@@ -207,13 +215,18 @@ def _extract_input_root(input_path: Path) -> tuple[list[Path], list[Path], Path,
         return [], [input_path], input_path.parent, None
 
     raise ValueError(
-        f"Định dạng đầu vào không được hỗ trợ: {input_path}. Hãy dùng tệp .md, tệp ảnh (.png/.jpg/...), thư mục, hoặc tệp .zip xuất từ Notion."
+        f"Định dạng đầu vào không được hỗ trợ: {input_path}. Hãy dùng tệp .md, tệp .pdf slide, tệp ảnh (.png/.jpg/...), thư mục, hoặc tệp .zip xuất từ Notion."
     )
 
 
 def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> ParsedNotionDocument:
-    """Phân tích gói Notion Markdown + ảnh (hoặc ảnh rời) thành cây ngữ cảnh phân cấp không mất dữ liệu."""
+    """Phân tích gói Notion Markdown + ảnh, ảnh rời, hoặc slide PDF thành cây ngữ cảnh phân cấp không mất dữ liệu."""
     src = Path(input_path)
+    if src.is_file() and src.suffix.lower() == ".pdf":
+        from .slide_parser import parse_slide_pdf
+
+        return parse_slide_pdf(src, module_tag=module_tag)
+
     md_files, standalone_images, root_dir, temp_dir = _extract_input_root(src)
 
     sections: list[ParsedSection] = []
@@ -313,7 +326,23 @@ def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> Pars
                 nonlocal img_counter
                 alt_text = m.group(1).strip()
                 raw_ref = _clean_md_image_target(m.group(2))
-                decoded_ref, resolved = _resolve_image_path(md_file.parent, root_dir, raw_ref)
+                decoded_ref, resolved, is_ext = _resolve_image_path(md_file.parent, root_dir, raw_ref)
+                if is_ext:
+                    img_tag = f'<img src="{decoded_ref}">'
+                    parsed_img = ParsedImage(
+                        original_ref=raw_ref,
+                        decoded_ref=decoded_ref,
+                        alt_text=alt_text,
+                        source_path=None,
+                        normalized_name=decoded_ref,
+                        anki_img_tag=img_tag,
+                        section_breadcrumb=current_breadcrumb,
+                        is_external=True,
+                    )
+                    current_images.append(parsed_img)
+                    all_images.append(parsed_img)
+                    return f"[HÌNH ẢNH URL: {decoded_ref} | alt='{alt_text}' | tag={img_tag}]"
+
                 img_counter += 1
                 norm_name = _normalize_image_name(module_tag, img_counter, decoded_ref, resolved)
                 img_tag = f'<img src="{norm_name}">'
@@ -325,6 +354,7 @@ def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> Pars
                     normalized_name=norm_name,
                     anki_img_tag=img_tag,
                     section_breadcrumb=current_breadcrumb,
+                    is_external=False,
                 )
                 current_images.append(parsed_img)
                 all_images.append(parsed_img)
@@ -335,7 +365,23 @@ def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> Pars
             def _handle_html_img(m: re.Match) -> str:
                 nonlocal img_counter
                 raw_ref = m.group(1).strip()
-                decoded_ref, resolved = _resolve_image_path(md_file.parent, root_dir, raw_ref)
+                decoded_ref, resolved, is_ext = _resolve_image_path(md_file.parent, root_dir, raw_ref)
+                if is_ext:
+                    img_tag = f'<img src="{decoded_ref}">'
+                    parsed_img = ParsedImage(
+                        original_ref=raw_ref,
+                        decoded_ref=decoded_ref,
+                        alt_text="",
+                        source_path=None,
+                        normalized_name=decoded_ref,
+                        anki_img_tag=img_tag,
+                        section_breadcrumb=current_breadcrumb,
+                        is_external=True,
+                    )
+                    current_images.append(parsed_img)
+                    all_images.append(parsed_img)
+                    return f"[HÌNH ẢNH URL: {decoded_ref} | tag={img_tag}]"
+
                 img_counter += 1
                 norm_name = _normalize_image_name(module_tag, img_counter, decoded_ref, resolved)
                 img_tag = f'<img src="{norm_name}">'
@@ -347,12 +393,13 @@ def parse_notion_export(input_path: str | Path, module_tag: str = "UMP") -> Pars
                     normalized_name=norm_name,
                     anki_img_tag=img_tag,
                     section_breadcrumb=current_breadcrumb,
+                    is_external=False,
                 )
                 current_images.append(parsed_img)
                 all_images.append(parsed_img)
                 return f"[HÌNH ẢNH: {norm_name} | tag={img_tag}]"
 
-            if "<img" in processed_line.lower() and "[HÌNH ẢNH:" not in processed_line:
+            if "<img" in processed_line.lower() and "[HÌNH ẢNH" not in processed_line:
                 processed_line = HTML_IMG_RE.sub(_handle_html_img, processed_line)
 
             current_lines.append(processed_line)

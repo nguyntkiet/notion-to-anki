@@ -193,6 +193,194 @@ class TestSchemasExporterValidator(unittest.TestCase):
         )
         self.assertEqual(format_card_id("TIMMACH", 5), "timmach_005")
 
+    def test_whitelist_handles_edition_and_year(self):
+        from ump_anki.qa_validator import is_whitelisted_source
+
+        self.assertTrue(is_whitelisted_source("Katzung 15th ed."))
+        self.assertTrue(is_whitelisted_source("Bộ Y tế 2020"))
+        self.assertTrue(is_whitelisted_source("Guyton and Hall (14th ed., Ch. 9)"))
+        self.assertFalse(is_whitelisted_source("Blog Y Khoa Troi Noi"))
+
+    def test_heading_with_pipe_does_not_false_positive(self):
+        cards = [
+            McqCardKiet(
+                id="UMP_TIM_MCQ_010",
+                Question="Tiền tải là gì?",
+                A="Thể tích cuối tâm trương",
+                B="Sức cản ngoại biên",
+                C="Tần số tim",
+                D="Cung lượng tim",
+                Correct_answer="A",
+                explanation="<b>Đáp án đúng (A):</b> Theo bài soạn.",
+                source="Bai1.md > Chương 1 | Đại cương > Mục A",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv_path = export_mcq_tsv(cards, Path(tmp) / "pipe_heading.tsv")
+            report = validate_tsv_file(tsv_path, "mcq", strict=True)
+            self.assertTrue(report.is_valid, msg=str(report.errors))
+
+    def test_strict_validator_rejects_lazy_option_and_unformatted_negation(self):
+        cards = [
+            McqCardKiet(
+                id="UMP_TIM_MCQ_011",
+                Question="Phát biểu nào sau đây không đúng về thuốc kháng giáp?",
+                A="PTU ức chế TPO",
+                B="Methimazole mạnh hơn PTU",
+                C="Tất cả đều đúng",
+                D="PTU ức chế chuyển T4 thành T3",
+                Correct_answer="C",
+                explanation="<b>Đáp án đúng (C):</b> Kiểm thử.",
+                source="Giap.md > Mục 1",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tsv_path = export_mcq_tsv(cards, Path(tmp) / "bad_ump.tsv")
+            report = validate_tsv_file(tsv_path, "mcq", strict=True)
+            self.assertFalse(report.is_valid)
+            self.assertTrue(any("lười biếng" in e for e in report.errors))
+            self.assertTrue(any("<b>KHÔNG</b>" in e for e in report.errors))
+
+    def test_validator_warns_on_skew_length_duplicate_and_cloze_gap(self):
+        mcq_cards = [
+            McqCardKiet(
+                id=f"UMP_SKEW_{i:03d}",
+                Question=f"Câu hỏi số {i if i != 2 else 1} về tuyến giáp?",
+                A=(
+                    "Đáp án A rất dài để giải thích toàn bộ cơ chế bệnh sinh và chi tiết lâm sàng vượt trội hoàn toàn so với các phương án còn lại"
+                    if i == 1
+                    else f"Phương án A-{i}"
+                ),
+                B="Nhiễu B",
+                C="Nhiễu C",
+                D="Nhiễu D",
+                Correct_answer="A",
+                explanation="<b>Đáp án đúng (A):</b> Theo bài.",
+                source="Giap.md > Mục 1",
+            )
+            for i in range(1, 9)
+        ]
+        clz_cards = [
+            ClozeCardKiet(
+                id="UMP_CLZ_GAP_001",
+                **{
+                    "Cau hoi": "T4 có T1/2 {{c1::6-7 ngày}} và T3 có T1/2 {{c3::1-2 ngày}}.",
+                    "Dap an": "6-7 ngày; 1-2 ngày",
+                    "Source": "Giap.md > Mục 1",
+                },
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            mcq_tsv = export_mcq_tsv(mcq_cards, Path(tmp) / "skew.tsv")
+            rep_mcq = validate_tsv_file(mcq_tsv, "mcq")
+            self.assertTrue(any("mất cân bằng" in w or "lệch" in w for w in rep_mcq.warnings))
+            self.assertTrue(any("dài bất thường" in w for w in rep_mcq.warnings))
+            self.assertTrue(any("trùng nội dung" in w for w in rep_mcq.warnings))
+
+            clz_tsv = export_cloze_tsv(clz_cards, Path(tmp) / "gap.tsv")
+            rep_clz = validate_tsv_file(clz_tsv, "cloze")
+            self.assertTrue(any("nhảy cóc" in w for w in rep_clz.warnings))
+
+    def test_check_aku_coverage_and_checkpoint_report(self):
+        import json
+        from ump_anki.qa_validator import build_aku_checkpoint_report, check_aku_coverage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            aku_json = tmp_path / "akus.json"
+            aku_json.write_text(
+                json.dumps(
+                    {
+                        "module_tag": "NOITIET",
+                        "total_akus": 2,
+                        "akus": [
+                            {
+                                "aku_id": "AKU_001",
+                                "section_breadcrumb": "Giap.pdf > Slide 17",
+                                "category": "duoc_ly_pk_pd",
+                                "fact_summary": "Tam cá nguyệt đầu chuyển sang PTU",
+                                "origin": "handwritten",
+                                "salience_tier": "P0_special",
+                                "detail_tags": ["ngoai_le", "bay_thi"],
+                                "slide_number": 17,
+                                "uncertainty_note": "",
+                            },
+                            {
+                                "aku_id": "AKU_002",
+                                "section_breadcrumb": "Giap.pdf > Slide 18",
+                                "category": "duoc_ly_pk_pd",
+                                "fact_summary": "Levothyroxine T1/2 = 6-7 ngày",
+                                "origin": "slide_text",
+                                "salience_tier": "P1_core",
+                                "slide_number": 18,
+                                "uncertainty_note": "Kiểm tra lại chữ mờ [?]",
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            cov = check_aku_coverage(aku_json, ["AKU_001"])
+            self.assertEqual(cov["p0_total"], 1)
+            self.assertEqual(cov["p0_covered"], 1)
+            self.assertEqual(cov["handwritten_total"], 1)
+            self.assertEqual(cov["uncertainty_count"], 1)
+
+            cp_md = build_aku_checkpoint_report(aku_json, tmp_path / "checkpoint.md")
+            txt = cp_md.read_text(encoding="utf-8")
+            self.assertIn("AKU_001", txt)
+            self.assertIn("Kiểm tra lại chữ mờ", txt)
+
+    def test_apkg_deterministic_guid_and_filters_unused_media(self):
+        import json
+        import sqlite3
+        import zipfile
+        from ump_anki.apkg_exporter import export_apkg_from_tsv
+
+        cards = [
+            McqCardKiet(
+                id="noitiet_001",
+                Question="Câu test?",
+                A="A1",
+                B="B1",
+                C="C1",
+                D="D1",
+                Correct_answer="A",
+                explanation="Giải thích.",
+                image='<img src="used.png">',
+                source="Giap.md > Mục 1",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            tsv = export_mcq_tsv(cards, tmp_path / "test.tsv")
+            media_dir = tmp_path / "media"
+            media_dir.mkdir()
+            (media_dir / "used.png").write_bytes(b"used")
+            (media_dir / "unused_junk.png").write_bytes(b"unused")
+
+            apkg1 = export_apkg_from_tsv([tsv], media_dir, tmp_path / "a1.apkg", deck_name="Y3::NoiTiet")
+            apkg2 = export_apkg_from_tsv([tsv], media_dir, tmp_path / "a2.apkg", deck_name="Y3::NoiTiet")
+
+            def _read_guids_and_media(apkg_file: Path):
+                with zipfile.ZipFile(apkg_file, "r") as zf:
+                    media_map = json.loads(zf.read("media").decode("utf-8"))
+                    db_tmp = tmp_path / f"db_{apkg_file.stem}.anki2"
+                    db_tmp.write_bytes(zf.read("collection.anki2"))
+                conn = sqlite3.connect(str(db_tmp))
+                try:
+                    guids = [r[0] for r in conn.execute("SELECT guid FROM notes").fetchall()]
+                finally:
+                    conn.close()
+                return guids, media_map
+
+            g1, m1 = _read_guids_and_media(apkg1)
+            g2, m2 = _read_guids_and_media(apkg2)
+            self.assertEqual(g1, g2)
+            self.assertEqual(m1, {"0": "used.png"})
+            self.assertEqual(m1, m2)
+
 
 if __name__ == "__main__":
     unittest.main()

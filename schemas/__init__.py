@@ -7,8 +7,13 @@ from .models import (
     AkuDecompositionResult,
     ClozeBatchResult,
     ClozeCardKiet,
+    EmphasisSignalItem,
+    HandwrittenNoteItem,
     McqBatchResult,
     McqCardKiet,
+    SlideIRBatchResult,
+    SlideIRItem,
+    UncertaintyFlagItem,
 )
 
 __all__ = [
@@ -18,6 +23,11 @@ __all__ = [
     "MCQ_COLUMNS",
     "AtomicKnowledgeUnit",
     "AkuDecompositionResult",
+    "HandwrittenNoteItem",
+    "EmphasisSignalItem",
+    "UncertaintyFlagItem",
+    "SlideIRItem",
+    "SlideIRBatchResult",
     "ClozeCardKiet",
     "McqCardKiet",
     "ClozeBatchResult",

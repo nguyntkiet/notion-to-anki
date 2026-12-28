@@ -66,12 +66,69 @@ def format_card_id(deck_or_module: str, index: int) -> str:
     return f"{build_card_id_prefix(deck_or_module)}_{index:03d}"
 
 
+class HandwrittenNoteItem(BaseModel):
+    """Một ghi chú viết tay hoặc gõ thêm trên slide kèm liên kết tới nội dung gốc."""
+
+    text: str = Field(..., description="Nội dung chữ viết tay trích xuất nguyên văn")
+    color: str = Field(default="", description="Màu mực: red, blue, black, ...")
+    linked_to: str = Field(
+        default="", description="Đối tượng chữ/hình/bảng trên slide mà nét ghi trỏ hoặc nối vào"
+    )
+    intent: str = Field(
+        default="bo_sung_trong_tam",
+        description="Mục đích: bo_sung_trong_tam, giai_nghia_viet_tat, ngoai_le_bay_thi, canh_bao_tdp, dinh_chinh_slide, ung_dung_lam_sang",
+    )
+
+
+class EmphasisSignalItem(BaseModel):
+    """Tín hiệu nhấn mạnh thị giác trên slide (highlight, gạch chân, khoanh tròn, dấu *)."""
+
+    signal_type: str = Field(
+        ..., description="Loại tín hiệu: highlight_yellow, highlight_orange, underline_red, circle_red, star, arrow"
+    )
+    target: str = Field(..., description="Nội dung hoặc vùng trên slide được nhấn mạnh")
+
+
+class UncertaintyFlagItem(BaseModel):
+    """Điểm chữ viết tay mờ, ký hiệu chưa rõ hoặc ô bỏ ngỏ cần người học xác nhận."""
+
+    slide_number: int = Field(..., description="Số trang slide")
+    raw_region: str = Field(..., description="Vị trí vùng ghi chú trên slide")
+    ambiguous_text: str = Field(..., description="Phần chữ chưa chắc chắn (đánh dấu [?])")
+    resolution_hint: str = Field(
+        default="", description="Gợi ý đối chiếu với slide khác nếu có; tuyệt đối không tự bịa"
+    )
+
+
+class SlideIRItem(BaseModel):
+    """Biểu diễn trung gian có trọng số (Weighted Slide IR) của 1 slide."""
+
+    slide_number: int = Field(..., description="Số thứ tự trang slide (1-indexed)")
+    title: str = Field(default="", description="Tiêu đề slide")
+    printed_content: list[str] = Field(
+        default_factory=list, description="Nội dung chữ in, bảng biểu, nhãn hình gốc trên slide"
+    )
+    handwritten_notes: list[HandwrittenNoteItem] = Field(default_factory=list)
+    emphasis_signals: list[EmphasisSignalItem] = Field(default_factory=list)
+    cross_slide_links: list[str] = Field(
+        default_factory=list, description="Liên kết ý giữa slide này với slide khác"
+    )
+    uncertainty_flags: list[UncertaintyFlagItem] = Field(default_factory=list)
+
+
+class SlideIRBatchResult(BaseModel):
+    """Kết quả Lớp 2: hợp nhất ngữ nghĩa từ slide in + ghi chú viết tay."""
+
+    module_tag: str
+    slides: list[SlideIRItem] = Field(default_factory=list)
+
+
 class AtomicKnowledgeUnit(BaseModel):
-    """Một đơn vị kiến thức nguyên tử trích xuất từ văn bản hoặc hình ảnh Notion."""
+    """Một đơn vị kiến thức nguyên tử trích xuất từ văn bản, slide hoặc hình ảnh."""
 
     aku_id: str = Field(..., description="Mã AKU duy nhất, ví dụ AKU_001")
     section_breadcrumb: str = Field(
-        ..., description="Đường dẫn nguồn trong Notion: TenFile.md > H1 > H2"
+        ..., description="Đường dẫn nguồn trong Notion/Slide: TenFile > H1 > H2"
     )
     category: Literal[
         "dinh_nghia_phan_loai",
@@ -83,16 +140,32 @@ class AtomicKnowledgeUnit(BaseModel):
         "hinh_anh_do_thi",
     ]
     fact_summary: str = Field(
-        ..., description="Nội dung kiến thức nguyên bản từ Notion (chữ và/hoặc ảnh)"
+        ..., description="Nội dung kiến thức nguyên bản từ Notion/Slide (chữ và/hoặc ảnh)"
     )
     from_image: bool = Field(
-        default=False, description="True nếu kiến thức trích xuất từ hình ảnh"
+        default=False, description="True nếu kiến thức trích xuất từ hình ảnh hoặc slide render"
     )
     source_images: list[str] = Field(
         default_factory=list, description="Danh sách tên ảnh chuẩn hóa liên quan"
     )
     suggested_ump_pattern: str = Field(
         ..., description="Mô hình câu hỏi phù hợp nhất (1 trong 9 mô hình: 1–8 thi UMP hoặc 9 học thuộc/nhớ bài)"
+    )
+    slide_number: int | None = Field(
+        default=None, description="Số trang slide nguồn (nếu đầu vào là slide PDF)"
+    )
+    origin: Literal["slide_text", "slide_image", "handwritten", "combined"] | None = Field(
+        default=None, description="Nguồn gốc chi tiết trên slide"
+    )
+    salience_tier: Literal["P0_special", "P1_core", "P2_detail"] | None = Field(
+        default=None, description="Mức độ ưu tiên/chi tiết đặc biệt trên slide"
+    )
+    detail_tags: list[str] = Field(
+        default_factory=list,
+        description="Nhãn chi tiết đặc biệt: ngoai_le, con_so_nguong_cat, bay_thi, co_che_nhan_qua, so_sanh_phan_biet, hinh_anh_do_thi, viet_tat",
+    )
+    uncertainty_note: str = Field(
+        default="", description="Ghi chú nếu AKU liên quan đến nét viết tay mờ cần xác nhận"
     )
 
 

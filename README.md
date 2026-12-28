@@ -51,20 +51,20 @@ pip install -e ".[gemini]"
 ## Cách sử dụng
 
 ### Chế độ 1: Hybrid Agent (Không cần API Key)
-1. Xuất trang bài học từ Notion dạng **Markdown & CSV** (tệp `.zip` chứa `.md` + thư mục ảnh) và đặt vào `workspace/input/` (hoặc truyền trực tiếp tệp `.md`, thư mục, hay **tệp ảnh rời** `.png`/`.jpg`).
-2. Chạy bước tiền xử lý tất định (URL-decode ảnh tiếng Việt, đổi LaTeX sang MathJax Anki, gắn breadcrumb nguồn và gom gói prompt):
+1. Xuất trang bài học từ Notion dạng **Markdown & CSV** (tệp `.zip` chứa `.md` + thư mục ảnh) và đặt vào `workspace/input/` (hoặc truyền trực tiếp tệp `.md`, **tệp Slide `.pdf`** kèm ghi chú viết tay, thư mục, hay tệp ảnh rời `.png`/`.jpg`).
+2. Chạy bước tiền xử lý tất định (URL-decode ảnh tiếng Việt, tách text layer + render ảnh từng trang slide PDF, đổi LaTeX sang MathJax Anki, gắn breadcrumb nguồn và gom gói prompt):
    ```bash
    ump-anki prepare workspace/input/bai_hoc.zip --module TIMMACH --type mcq --output workspace/output
    ```
    *(Thêm `--no-external-notes` nếu muốn đóng nguồn tuyệt đối 100%, không cho phép bổ sung kiến thức ngoài vào `note`/`explanation`.)*
 3. Đưa `workspace/output/agent_prompt_pack_timmach.md` kèm ảnh trong `workspace/output/media/` cho AI Agent của bạn để sinh tệp `.tsv`.
-4. Kiểm định 0% lỗi vỡ cột trước khi nhập vào Anki, sau đó xuất gói **`.apkg`** (nhập 1 bước vào Anki) và/hoặc **`.zip`** (chứa `.tsv` + `media/` để gửi riêng):
+4. Kiểm định 0% lỗi vỡ cột & chất lượng đề UMP trước khi nhập vào Anki, sau đó xuất gói **`.apkg`** (nhập 1 bước vào Anki) và/hoặc **`.zip`** (chứa `.tsv` + `media/` để gửi riêng):
    ```bash
    ump-anki validate workspace/output/timmach_mcq.tsv --type mcq --media-dir workspace/output/media --strict
    ump-anki apkg workspace/output/timmach_mcq.tsv --media-dir workspace/output/media --deck "UMP::TIMMACH" --output workspace/output/timmach_anki_deck.apkg
    ump-anki bundle workspace/output/timmach_mcq.tsv --media-dir workspace/output/media --output workspace/output/timmach_anki_bundle.zip
    ```
-   *(Cờ `--strict` bật kiểm định nghiêm ngặt: thiếu ảnh trong `media/`, nguồn ngoài danh mục Whitelist hoặc sai khoang cách ly đều bị báo `[FAIL]`.)*
+   *(Cờ `--strict` bật kiểm định nghiêm ngặt: thiếu ảnh trong `media/`, nguồn ngoài danh mục Whitelist, phương án lười biếng, thiếu định dạng phủ định `<b>KHÔNG</b>`/`<b>SAI</b>`/`<b>NGOẠI TRỪ</b>`, hoặc sai khoang cách ly đều bị báo `[FAIL]`.)*
 
 ### Chế độ 2: Python CLI tự động qua Gemini API
 1. Tạo tệp `.env` từ mẫu:
@@ -76,7 +76,9 @@ pip install -e ".[gemini]"
    ```bash
    ump-anki generate workspace/input/bai_hoc.zip --module TIMMACH --type both --output workspace/output
    ```
-   *(Hỗ trợ thêm `--no-external-notes` nếu muốn cấm AI thêm kiến thức ngoài bài soạn.)*
+   - Dùng `--checkpoint` để dừng sau bước phân rã AKU và tạo báo cáo duyệt nhanh các điểm chữ mờ (`uncertainty_flags`) và chi tiết đặc biệt (`P0_special`), sau đó chạy tiếp với `--from-akus workspace/output/akus_timmach.json`.
+   - Dùng `ump-anki review-akus workspace/output/akus_timmach.json` để tạo lại báo cáo Checkpoint bất cứ lúc nào.
+   - Hỗ trợ thêm `--no-external-notes` nếu muốn cấm AI thêm kiến thức ngoài bài soạn.
 
 ---
 

@@ -440,12 +440,20 @@ def export_apkg_from_tsv(
     out_apkg = Path(apkg_path)
     out_apkg.parent.mkdir(parents=True, exist_ok=True)
 
-    # Thu thập ảnh từ media_dir
+    # Chỉ thu thập các ảnh thực sự được tham chiếu trong thẻ (tránh đóng gói nhầm file rác hoặc ảnh thừa)
+    referenced_media: set[str] = set()
+    for _, fields in notes:
+        for fld in fields:
+            for match in IMG_SRC_RE.finditer(fld):
+                referenced_media.add(match.group(1).strip())
+
     media_files: list[Path] = []
-    if media_dir:
+    if media_dir and referenced_media:
         m_dir = Path(media_dir)
         if m_dir.is_dir():
-            media_files = sorted(f for f in m_dir.iterdir() if f.is_file())
+            media_files = sorted(
+                f for f in m_dir.iterdir() if f.is_file() and f.name in referenced_media
+            )
 
     with tempfile.TemporaryDirectory(prefix="ump_apkg_") as tmp:
         db_path = Path(tmp) / "collection.anki2"
@@ -453,10 +461,15 @@ def export_apkg_from_tsv(
         try:
             cur = conn.cursor()
             card_seq = 0
+            seen_guids: set[str] = set()
             for note_idx, (model_id, fields) in enumerate(notes):
                 nid = base_id + note_idx
                 card_id_tag = fields[0].strip() or f"note_{note_idx + 1}"
-                guid = hashlib.sha1(f"{deck_name}:{card_id_tag}:{uuid.uuid4().hex[:8]}".encode("utf-8")).hexdigest()[:10]
+                guid_seed = f"{deck_name}:{model_id}:{card_id_tag}"
+                guid = hashlib.sha1(guid_seed.encode("utf-8")).hexdigest()[:10]
+                if guid in seen_guids:
+                    guid = hashlib.sha1(f"{guid_seed}:{note_idx}".encode("utf-8")).hexdigest()[:10]
+                seen_guids.add(guid)
                 flds_joined = "\x1f".join(fields)
                 sfld = _strip_html(fields[0])
                 csum = _field_checksum(fields[0])

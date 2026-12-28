@@ -183,6 +183,165 @@ class TestCliWorkflow(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_cli_prepare_with_deck_uses_safe_filename(self):
+        sample_dir = ROOT_DIR / "tests/fixtures/sample_export"
+        with tempfile.TemporaryDirectory() as tmp:
+            code = main(
+                [
+                    "prepare",
+                    str(sample_dir),
+                    "--module",
+                    "NOITIET",
+                    "--deck",
+                    "Y3::Nội tiết::thuốc tuyến giáp",
+                    "--type",
+                    "mcq",
+                    "--output",
+                    tmp,
+                ]
+            )
+            self.assertEqual(code, 0)
+            out = Path(tmp)
+            pack_path = out / "agent_prompt_pack_noitiet.md"
+            self.assertTrue(pack_path.exists())
+            pack_text = pack_path.read_text(encoding="utf-8")
+            self.assertIn("noitiet_thuoctuyengiap_001", pack_text)
+
+    def test_cli_prepare_slide_pdf_includes_slide_rules(self):
+        import pymupdf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pdf_path = tmp_path / "slide.pdf"
+            doc_pdf = pymupdf.open()
+            p1 = doc_pdf.new_page()
+            p1.insert_text((72, 72), "Hieu ung Wolff-Chaikoff")
+            doc_pdf.save(str(pdf_path))
+            doc_pdf.close()
+
+            out_dir = tmp_path / "out"
+            code = main(
+                [
+                    "prepare",
+                    str(pdf_path),
+                    "--module",
+                    "GIAP",
+                    "--type",
+                    "mcq",
+                    "--output",
+                    str(out_dir),
+                ]
+            )
+            self.assertEqual(code, 0)
+            pack = (out_dir / "agent_prompt_pack_giap.md").read_text(encoding="utf-8")
+            self.assertIn("Weighted Slide IR", pack)
+            self.assertEqual(len(list((out_dir / "media").glob("ump_giap_s01_*.png"))), 1)
+
+    def test_cli_review_akus_creates_checkpoint_md(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            aku_file = tmp_path / "akus.json"
+            aku_file.write_text(
+                json.dumps(
+                    {
+                        "module_tag": "GIAP",
+                        "total_akus": 1,
+                        "akus": [
+                            {
+                                "aku_id": "AKU_001",
+                                "section_breadcrumb": "Slide 17",
+                                "category": "duoc_ly_pk_pd",
+                                "fact_summary": "PTU cho 3 tháng đầu",
+                                "salience_tier": "P0_special",
+                                "origin": "handwritten",
+                                "slide_number": 17,
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            cp_out = tmp_path / "cp.md"
+            code = main(["review-akus", str(aku_file), "--output", str(cp_out)])
+            self.assertEqual(code, 0)
+            self.assertTrue(cp_out.exists())
+            self.assertIn("PTU cho 3 tháng đầu", cp_out.read_text(encoding="utf-8"))
+
+    def test_llm_client_chunked_signature_and_scoped_retry(self):
+        import types as py_types
+        from unittest.mock import patch
+        from schemas.models import AkuDecompositionResult, AtomicKnowledgeUnit, McqBatchResult, McqCardKiet
+        from ump_anki.llm_client import GeminiAnkiGenerator, _select_sections_for_akus
+        from ump_anki.notion_parser import ParsedNotionDocument, ParsedSection
+
+        secs = [
+            ParsedSection(breadcrumb=f"Doc.md > Sec {i}", heading_level=1, heading_title=f"Sec {i}", content=f"Body {i}", slide_number=i)
+            for i in range(1, 5)
+        ]
+        akus = [
+            AtomicKnowledgeUnit(
+                aku_id="AKU_001",
+                section_breadcrumb="Doc.md > Sec 3",
+                category="duoc_ly_pk_pd",
+                fact_summary="Fact 3",
+                suggested_ump_pattern="Mô hình 9",
+                slide_number=3,
+            )
+        ]
+        selected = _select_sections_for_akus(secs, akus)
+        self.assertEqual([s.slide_number for s in selected], [3])
+
+        # Kiểm tra generate_mcq_cards truyền deck_name không còn bị TypeError
+        gen = object.__new__(GeminiAnkiGenerator)
+        gen.model = "mock"
+        gen.rules = {
+            "ump_exam_logic": "logic",
+            "closed_world_policy": "policy",
+            "slide_notes_logic": "slide",
+            "verified_sources": "whitelist",
+            "generate_mcq": "mcq",
+            "generate_cloze": "cloze",
+        }
+        gen.max_chars_per_chunk = 12000
+        gen.max_images_per_chunk = 6
+
+        class _FakeModels:
+            def generate_content(self, **kwargs):
+                batch = McqBatchResult(
+                    cards=[
+                        McqCardKiet(
+                            id="tmp_001",
+                            Question="Test?",
+                            A="A",
+                            B="B",
+                            C="C",
+                            D="D",
+                            Correct_answer="A",
+                            explanation="OK",
+                            source="Doc.md > Sec 3",
+                        )
+                    ],
+                    covered_aku_ids=["AKU_001"],
+                )
+                return type("Resp", (), {"text": batch.model_dump_json()})()
+
+        gen.client = type("FakeClient", (), {"models": _FakeModels()})()
+        doc = ParsedNotionDocument(source_file="Doc.md", module_tag="NOITIET", sections=secs[:3], all_images=[])
+
+        fake_types = py_types.SimpleNamespace(GenerateContentConfig=lambda **kw: kw)
+        fake_genai = py_types.SimpleNamespace(types=fake_types)
+        fake_google = py_types.SimpleNamespace(genai=fake_genai)
+        with patch.dict(sys.modules, {"google": fake_google, "google.genai": fake_genai, "google.genai.types": fake_types}):
+            res = gen.generate_mcq_cards(
+                doc,
+                AkuDecompositionResult(module_tag="NOITIET", total_akus=1, akus=akus),
+                deck_name="Y3::Nội tiết::thuốc tuyến giáp",
+            )
+        self.assertEqual(res.cards[0].id, "noitiet_thuoctuyengiap_001")
+
 
 if __name__ == "__main__":
     unittest.main()
